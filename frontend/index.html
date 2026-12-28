@@ -42,7 +42,7 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
 .card-act button { background: transparent; border: none; font-size: 13px; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; color: #555; display: flex; align-items: center; justify-content: center; }
 .card-act button:hover { background: rgba(0,0,0,0.1); }
 .card-act .del:hover { background: #ffebee; color: #d32f2f; }
-.trash-btn { position: fixed; bottom: 24px; left: 24px; width: 52px; height: 52px; border-radius: 50%; border: none; background: rgba(255,255,255,0.9); box-shadow: 0 2px 12px rgba(0,0,0,0.15); cursor: pointer; font-size: 22px; display: flex; align-items: center; justify-content: center; color: #555; transition: all 0.2s; z-index: 100; }
+.trash-btn { position: fixed; bottom: 24px; left: 24px; width: 52px; height: 52px; border-radius: 50%; border: none; background: rgba(255,255,255,0.9); box-shadow: 0 2px 12px rgba(0,0,0,0.15); cursor: pointer; font-size: 22px; display: flex; align-items: center; justify-content: center; color: #555; transition: all 0.2s; z-index: 10000; }
 .trash-btn:hover { background: #fff; transform: scale(1.1); box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
 .trash-count { position: absolute; top: -6px; right: -6px; background: #d32f2f; color: #fff; font-size: 11px; font-weight: 700; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 1000; justify-content: center; align-items: flex-start; padding-top: 8vh; overflow-y: auto; }
@@ -915,6 +915,7 @@ function renderCard(c, container, cardTodos){
     d.addEventListener('dragstart',function(e){
         e.dataTransfer.effectAllowed='move';
         e.dataTransfer.setData('text/plain',String(c.id));
+        try { e.dataTransfer.setDragImage(d, 20, 20); } catch(err) {}
         dragData={id:c.id,colId:c.column_id,title:c.title,desc:c.description,color:c.color,el:d,container:container};
         d.style.opacity='0.2';
     });
