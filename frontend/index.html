@@ -154,6 +154,8 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
                 <span class="range-val" id="colWidthPctVal">50%</span>
             </div>
         </div>
+        <label data-i18n="wipLimit">WIP limit (0 = sem limite)</label>
+        <input type="number" id="colWipLimit" value="0" min="0" max="999" style="width:100px;padding:8px;border:2px solid #e0e0e0;border-radius:8px;font-size:14px;">
         <div class="modal-btns"><button class="btn-ok" onclick="okColSettings()"><span data-i18n="ok">OK</span></button></div>
     </div>
 </div>
@@ -346,7 +348,7 @@ var dict = {
     titleRequired: 'Digite um título para a tarefa',
     saveError: 'Erro ao salvar o card', apiError: 'Erro',
     colSettings: 'Configurações da coluna', bgColor: 'Cor de fundo',
-    accentColor: 'Cor de destaque (lateral)', colWidth: 'Largura proporcional (%)',
+    accentColor: 'Cor de destaque (lateral)', colWidth: 'Largura proporcional (%)', wipLimit: 'Limite WIP (0 = sem limite)',
     colSettingsBtn: 'Configurar coluna', deleteCol: 'Excluir coluna',
     deleteColConfirm: 'Excluir a coluna "{col}"?\n\nTodas as tarefas irão para a lixeira.',
     deleteColFinal: 'Confirmação final: excluir "{col}"?',
@@ -400,7 +402,7 @@ var dict = {
     titleRequired: 'Please enter a title for the task',
     saveError: 'Error saving card', apiError: 'Error',
     colSettings: 'Column settings', bgColor: 'Background color',
-    accentColor: 'Accent color (side)', colWidth: 'Proportional width (%)',
+    accentColor: 'Accent color (side)', colWidth: 'Proportional width (%)', wipLimit: 'WIP limit (0 = no limit)',
     colSettingsBtn: 'Configure column', deleteCol: 'Delete column',
     deleteColConfirm: 'Delete column "{col}"?\n\nAll cards will be moved to trash.',
     deleteColFinal: 'Final confirmation: delete "{col}"?',
@@ -597,7 +599,8 @@ function renderCol(c, cards, todosByCard){
     var board = document.getElementById('board');
     board.appendChild(col);
 
-    var colCards = cards.filter(function(card){ return card.column_id === c.id && cardMatchesSearch(card, todosByCard); });
+    var allColCards = cards.filter(function(card){ return card.column_id === c.id; });
+    var colCards = allColCards.filter(function(card){ return cardMatchesSearch(card, todosByCard); });
     if(globalSettings.deadlineSort !== false){
         colCards.sort(function(a,b){
             var da=a.deadline||''; var db=b.deadline||'';
@@ -608,7 +611,21 @@ function renderCol(c, cards, todosByCard){
             return da<db?-1:1;
         });
     }
-    cnt.textContent = colCards.length;
+    var wip = parseInt(c.wip_limit,10) || 0;
+    if(wip > 0){
+        cnt.textContent = allColCards.length + '/' + wip;
+        if(allColCards.length > wip){
+            cnt.style.background = '#d32f2f';
+            cnt.style.color = '#fff';
+        } else {
+            cnt.style.background = '';
+            cnt.style.color = '';
+        }
+    } else {
+        cnt.textContent = colCards.length;
+        cnt.style.background = '';
+        cnt.style.color = '';
+    }
     for(var i=0;i<colCards.length;i++) renderCard(colCards[i], body, todosByCard[colCards[i].id] || []);
 }
 
@@ -1009,6 +1026,7 @@ function openColModal(c){
         document.getElementById('colWidthPct').value=parseInt(c.width,10)||Math.round(100/columns.length);
         document.getElementById('colWidthPctVal').textContent=document.getElementById('colWidthPct').value+'%';
     } else wWrap.style.display='none';
+    document.getElementById('colWipLimit').value=parseInt(c.wip_limit,10)||0;
     document.getElementById('colModal').classList.add('show');
 }
 function closeColModal(){
@@ -1017,7 +1035,7 @@ function closeColModal(){
 }
 function okColSettings(){
     if(!editColId) return;
-    var data={background_color:selectedColColor,accent_color:document.getElementById('colModalAccent').value};
+    var data={background_color:selectedColColor,accent_color:document.getElementById('colModalAccent').value,wip_limit:parseInt(document.getElementById('colWipLimit').value,10)||0};
     if(widthMode==='proportional') data.width=parseInt(document.getElementById('colWidthPct').value,10);
     api('/columns/'+editColId,{method:'PUT',body:JSON.stringify(data)}).then(function(){refresh();});
     document.getElementById('colModal').classList.remove('show');

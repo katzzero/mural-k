@@ -76,7 +76,8 @@ def init_db():
             accent_color TEXT DEFAULT '#90a4ae',
             width INTEGER DEFAULT 280,
             height TEXT DEFAULT '',
-            radius INTEGER DEFAULT 12
+            radius INTEGER DEFAULT 12,
+            wip_limit INTEGER DEFAULT 0
         )''')
         conn.execute('''CREATE TABLE IF NOT EXISTS cards (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,6 +106,7 @@ def init_db():
         # migrations for existing databases
         for migration in [
             ("ALTER TABLE columns ADD COLUMN radius INTEGER DEFAULT 12",),
+            ("ALTER TABLE columns ADD COLUMN wip_limit INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN trashed INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN done INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN deadline TEXT",),
@@ -170,12 +172,12 @@ def update_column(col_id):
         return jsonify({'error': 'request body is required'}), 400
     conn = get_db()
     try:
-        allowed_fields = {'title', 'order_index', 'background_color', 'accent_color', 'width', 'height', 'radius'}
+        allowed_fields = {'title', 'order_index', 'background_color', 'accent_color', 'width', 'height', 'radius', 'wip_limit'}
         fields = {}
         for k, v in data.items():
             if k not in allowed_fields:
                 continue
-            if k in ('order_index', 'width', 'radius'):
+            if k in ('order_index', 'width', 'radius', 'wip_limit'):
                 try:
                     fields[k] = int(v)
                 except (TypeError, ValueError):
@@ -553,8 +555,8 @@ def import_board():
             if not isinstance(c, dict):
                 return jsonify({'error': 'invalid column'}), 400
             conn.execute(
-                '''INSERT INTO columns (id, title, order_index, background_color, accent_color, width, height, radius)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                '''INSERT INTO columns (id, title, order_index, background_color, accent_color, width, height, radius, wip_limit)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (
                     c.get('id'),
                     str(c.get('title', '')).strip() or 'Column',
@@ -564,6 +566,7 @@ def import_board():
                     int(c.get('width', 280) or 280),
                     c.get('height', ''),
                     int(c.get('radius', 12) or 12),
+                    int(c.get('wip_limit', 0) or 0),
                 )
             )
         for card in cards:
