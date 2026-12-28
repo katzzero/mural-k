@@ -86,7 +86,7 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
 <body>
 
 <div class="top">
-    <h1 id="muralTitle" onclick="editTitle()">Mural Kanban</h1>
+    <h1 id="muralTitle" onclick="editTitle()">Kanban</h1>
     <div class="right-group">
         <div class="lang-switcher">
             <button class="lang-btn" data-lang="pt" onclick="setLang('pt')" title="Português">PT</button>
@@ -178,7 +178,7 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
         <h3 data-i18n="globalSettings">Configurações gerais</h3>
 
         <label data-i18n="muralName">Nome do mural</label>
-        <input type="text" id="globalName" value="Mural Kanban">
+        <input type="text" id="globalName" value="Kanban">
 
         <label data-i18n="bgColorTitle">Cor de fundo</label>
         <input type="color" id="globalBg" value="#0079bf">
@@ -605,12 +605,12 @@ function renderCol(c, cards, todosByCard){
     setBtn.onclick=function(e){e.stopPropagation();e.preventDefault();openColModal(c);};
     btns.appendChild(setBtn);
     h.appendChild(ti); h.appendChild(cnt); h.appendChild(btns); col.appendChild(h);
-    var body = document.createElement('div'); body.className='col-body'; body.id='body-'+c.id; col.appendChild(body);
     var acb = document.createElement('button');
-    acb.style.cssText='background:none;border:none;color:#444;padding:8px;border-radius:8px;text-align:left;font-size:13px;width:100%;cursor:pointer;flex-shrink:0;';
+    acb.style.cssText='background:none;border:none;color:#444;padding:8px;border-radius:8px;text-align:left;font-size:13px;width:100%;cursor:pointer;flex-shrink:0;margin-bottom:8px;';
     acb.textContent=__('addTask');
     acb.onclick=function(e){e.stopPropagation();openCardModal(c.id);};
     col.appendChild(acb);
+    var body = document.createElement('div'); body.className='col-body'; body.id='body-'+c.id; col.appendChild(body);
     var board = document.getElementById('board');
     board.appendChild(col);
 
@@ -1038,7 +1038,7 @@ function renderCard(c, container, cardTodos){
         barWrap.title=c.deadline;
 
         var bar=document.createElement('div');
-        bar.style.cssText='height:100%;border-radius:3px;transition:width 0.3s;';
+        bar.style.cssText='height:100%;border-radius:3px;transition:width 0.3s;margin-left:auto;';
 
         var pct=100;
         if(diffDays<=0){
@@ -1056,15 +1056,17 @@ function renderCard(c, container, cardTodos){
             var t=Math.min(Math.max(pct/100,0),1);
             var r,g,b;
             if(t>=0.5){
+                // yellow (50%) -> green (100%)
                 var s=(t-0.5)*2;
-                r=Math.round(76+(255-76)*s);
-                g=Math.round(175+(235-175)*s);
-                b=Math.round(80+(67-80)*s);
+                r=Math.round(255+(76-255)*s);
+                g=Math.round(235+(175-235)*s);
+                b=Math.round(59+(80-59)*s);
             } else {
+                // red (0%) -> yellow (50%)
                 var s=t*2;
-                r=Math.round(255+(229-255)*s);
-                g=Math.round(235+(57-235)*s);
-                b=Math.round(67+(53-67)*s);
+                r=Math.round(229+(255-229)*s);
+                g=Math.round(57+(235-57)*s);
+                b=Math.round(53+(59-53)*s);
             }
             bar.style.width=pct+'%';
             bar.style.backgroundColor='rgb('+r+','+g+','+b+')';
@@ -1128,7 +1130,7 @@ function okColSettings(){
 
 // --- GLOBAL SETTINGS ---
 function openGlobalModal(){
-    document.getElementById('globalName').value=globalSettings.name||'Mural Kanban';
+    document.getElementById('globalName').value=globalSettings.name||'Kanban';
     document.getElementById('globalBg').value=globalSettings.bg||'#0079bf';
     document.getElementById('globalRadius').value=parseInt(globalSettings.radius,10)||12;
     document.getElementById('globalRadiusVal').textContent=document.getElementById('globalRadius').value+'px';
@@ -1303,7 +1305,7 @@ function closeGlobalModal(){
 }
 function okGlobal(){
     // Read all values
-    globalSettings.name=document.getElementById('globalName').value.trim()||'Mural Kanban';
+    globalSettings.name=document.getElementById('globalName').value.trim()||'Kanban';
     globalSettings.bg=document.getElementById('globalBg').value;
     globalSettings.radius=parseInt(document.getElementById('globalRadius').value,10);
     var radios=document.getElementsByName('widthMode');
