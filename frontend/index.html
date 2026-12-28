@@ -93,7 +93,7 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
 </div>
 <div class="board" id="board"></div>
 
-<button class="trash-btn" id="trashBtn" onclick="openTrashModal()" data-i18n-title="trashHint" title="Arraste um card para excluir" ondragover="event.preventDefault();event.dataTransfer.dropEffect='move';this.style.transform='scale(1.3)';this.style.background='#d32f2f';this.style.color='#fff';" ondragleave="this.style.transform='';this.style.background='';this.style.color='';" ondrop="event.preventDefault();event.stopPropagation();this.style.transform='';this.style.background='';this.style.color='';if(typeof dragData!=='undefined'&&dragData){var cid=dragData.id;dragData=null;fetch('/api/cards/'+cid,{method:'DELETE'}).then(function(){location.reload();});}">
+<button class="trash-btn" id="trashBtn" onclick="openTrashModal()" data-i18n-title="trashHint" title="Arraste um card para excluir" ondragover="event.preventDefault();event.dataTransfer.dropEffect='move';this.style.transform='scale(1.3)';this.style.background='#d32f2f';this.style.color='#fff';" ondragleave="this.style.transform='';this.style.background='';this.style.color='';" ondrop="event.preventDefault();event.stopPropagation();this.style.transform='';this.style.background='';this.style.color='';if(typeof dragData!=='undefined'&&dragData){var cid=dragData.id;dragData=null;api('/cards/'+cid,{method:'DELETE'}).then(function(){refresh();}).catch(function(e){alert(__('apiError')+': '+e);});}">
     &#128465;
     <span class="trash-count" id="trashCount" style="display:none">0</span>
 </button>
@@ -414,14 +414,16 @@ function loadTrash(){
 }
 
 // --- RENDER ---
-function renderBoard(allCards){
+function renderBoard(allCards, todosByCard){
     var board = document.getElementById('board');
     board.innerHTML = '';
+    todosByCard = todosByCard || {};
     columns.sort(function(a,b){ return a.order_index - b.order_index; });
-    for(var i=0;i<columns.length;i++) renderCol(columns[i], allCards || []);
+    for(var i=0;i<columns.length;i++) renderCol(columns[i], allCards || [], todosByCard);
 }
 
-function renderCol(c, cards){
+function renderCol(c, cards, todosByCard){
+    todosByCard = todosByCard || {};
     var col = document.createElement('div');
     col.className = 'col';
     col.setAttribute('data-cid', c.id);
@@ -506,15 +508,22 @@ function renderCol(c, cards){
 
     var colCards = cards.filter(function(card){ return card.column_id === c.id; });
     cnt.textContent = colCards.length;
-    for(var i=0;i<colCards.length;i++) renderCard(colCards[i], body);
+    for(var i=0;i<colCards.length;i++) renderCard(colCards[i], body, todosByCard[colCards[i].id] || []);
 }
 
 function refresh(){
-    Promise.all([api('/columns'), api('/cards')]).then(function(results){
+    Promise.all([api('/columns'), api('/cards'), api('/todos')]).then(function(results){
         var cols = results[0];
         var cards = results[1];
+        var todos = results[2] || [];
         if(cols) columns = cols;
-        renderBoard(cards || []);
+        var todosByCard = {};
+        for(var i=0;i<todos.length;i++){
+            var t=todos[i];
+            if(!todosByCard[t.card_id]) todosByCard[t.card_id]=[];
+            todosByCard[t.card_id].push(t);
+        }
+        renderBoard(cards || [], todosByCard);
         loadTrash();
     }).catch(function(){loadTrash();});
 }
@@ -679,7 +688,7 @@ function saveCard(){
 }
 
 // --- CARD PROGRESS ---
-function renderCard(c, container){
+function renderCard(c, container, cardTodos){
     var d = document.createElement('div'); d.className='card'; d.draggable=true; d.setAttribute('data-card',c.id);
     d.style.backgroundColor=c.color||'#ffffff';
     var cardDone=c.done?1:0;
@@ -715,38 +724,35 @@ function renderCard(c, container){
     var todosContainer=document.createElement('div');
     todosContainer.style.cssText='margin-top:6px;';
     d.appendChild(todosContainer);
-    api('/cards/'+c.id+'/todos').then(function(todos){
-        if(!todos||todos.length===0) return;
-        todosContainer.innerHTML='';
-        for(var i=0;i<todos.length;i++){
-            (function(todo){
-                var div=document.createElement('div');
-                div.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;cursor:default;';
-                if(todo.checked){
-                    div.style.color='#999';
-                    div.style.textDecoration='line-through';
-                    div.textContent='\u2713 '+todo.text;
-                } else {
-                    var box=document.createElement('span');
-                    box.style.cssText='width:14px;height:14px;border:2px solid #888;border-radius:3px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:10px;color:#fff;transition:all 0.15s;';
-                    box.onclick=function(e){
-                        e.stopPropagation();
-                        api('/todos/'+todo.id,{method:'PUT',body:JSON.stringify({checked:1})}).then(function(){
-                            refresh();loadTrash();
-                        });
-                    };
-                    box.onmouseover=function(){this.style.borderColor='#0079bf';this.style.background='#e3f2fd';};
-                    box.onmouseout=function(){this.style.borderColor='#888';this.style.background='';};
-                    div.appendChild(box);
-                    var txt=document.createElement('span');
-                    txt.style.cssText='flex:1;color:#1d1d1f;';
-                    txt.textContent=todo.text;
-                    div.appendChild(txt);
-                }
-                todosContainer.appendChild(div);
-            })(todos[i]);
-        }
-    });
+    var todos = cardTodos || [];
+    for(var i=0;i<todos.length;i++){
+        (function(todo){
+            var div=document.createElement('div');
+            div.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;cursor:default;';
+            if(todo.checked){
+                div.style.color='#999';
+                div.style.textDecoration='line-through';
+                div.textContent='\u2713 '+todo.text;
+            } else {
+                var box=document.createElement('span');
+                box.style.cssText='width:14px;height:14px;border:2px solid #888;border-radius:3px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:10px;color:#fff;transition:all 0.15s;';
+                box.onclick=function(e){
+                    e.stopPropagation();
+                    api('/todos/'+todo.id,{method:'PUT',body:JSON.stringify({checked:1})}).then(function(){
+                        refresh();loadTrash();
+                    });
+                };
+                box.onmouseover=function(){this.style.borderColor='#0079bf';this.style.background='#e3f2fd';};
+                box.onmouseout=function(){this.style.borderColor='#888';this.style.background='';};
+                div.appendChild(box);
+                var txt=document.createElement('span');
+                txt.style.cssText='flex:1;color:#1d1d1f;';
+                txt.textContent=todo.text;
+                div.appendChild(txt);
+            }
+            todosContainer.appendChild(div);
+        })(todos[i]);
+    }
 
     // Deadline bar
     if(c.deadline){
