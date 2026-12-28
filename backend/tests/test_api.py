@@ -175,3 +175,20 @@ def test_card_tags(client):
 
     exported = client.get('/api/export').get_json()
     assert any(json.loads(c.get('tags') or '[]') == ['t2'] for c in exported['cards'])
+
+def test_archive_unarchive(client):
+    cols = client.get('/api/columns').get_json()
+    card = client.post('/api/cards', json={'column_id': cols[0]['id'], 'title': 'Archive me'}).get_json()
+
+    r = client.put(f"/api/cards/{card['id']}/archive")
+    assert r.status_code == 204
+
+    cards = client.get('/api/cards').get_json()
+    assert all(c['id'] != card['id'] for c in cards)
+    archived = client.get('/api/cards/archived').get_json()
+    assert any(c['id'] == card['id'] for c in archived)
+
+    r = client.put(f"/api/cards/{card['id']}/unarchive")
+    assert r.status_code == 204
+    cards = client.get('/api/cards').get_json()
+    assert any(c['id'] == card['id'] for c in cards)

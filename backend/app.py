@@ -89,6 +89,7 @@ def init_db():
             done INTEGER DEFAULT 0,
             deadline TEXT,
             tags TEXT DEFAULT '[]',
+            archived INTEGER DEFAULT 0,
             FOREIGN KEY (column_id) REFERENCES columns(id) ON DELETE CASCADE
         )''')
         conn.execute('''CREATE TABLE IF NOT EXISTS todos (
@@ -108,6 +109,7 @@ def init_db():
             ("ALTER TABLE cards ADD COLUMN done INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN deadline TEXT",),
             ("ALTER TABLE cards ADD COLUMN tags TEXT DEFAULT '[]'",),
+            ("ALTER TABLE cards ADD COLUMN archived INTEGER DEFAULT 0",),
         ]:
             try:
                 conn.execute(migration[0])
@@ -202,7 +204,7 @@ def update_column(col_id):
 def delete_column(col_id):
     conn = get_db()
     try:
-        conn.execute('UPDATE cards SET trashed = 1 WHERE column_id = ?', (col_id,))
+        conn.execute('UPDATE cards SET trashed = 1, archived = 0 WHERE column_id = ?', (col_id,))
         conn.execute('DELETE FROM columns WHERE id = ?', (col_id,))
         conn.commit()
         return '', 204
@@ -213,7 +215,7 @@ def delete_column(col_id):
 def get_cards(col_id):
     conn = get_db()
     try:
-        rows = conn.execute('SELECT * FROM cards WHERE column_id = ? AND trashed = 0 ORDER BY order_index', (col_id,)).fetchall()
+        rows = conn.execute('SELECT * FROM cards WHERE column_id = ? AND trashed = 0 AND archived = 0 ORDER BY order_index', (col_id,)).fetchall()
         return jsonify([dict(r) for r in rows])
     finally:
         conn.close()
@@ -222,7 +224,7 @@ def get_cards(col_id):
 def get_all_cards():
     conn = get_db()
     try:
-        rows = conn.execute('SELECT * FROM cards WHERE trashed = 0 ORDER BY column_id, order_index').fetchall()
+        rows = conn.execute('SELECT * FROM cards WHERE trashed = 0 AND archived = 0 ORDER BY column_id, order_index').fetchall()
         return jsonify([dict(r) for r in rows])
     finally:
         conn.close()
@@ -420,6 +422,35 @@ def delete_todo(todo_id):
     finally:
         conn.close()
 
+@app.route('/api/cards/archived', methods=['GET'])
+def get_archived():
+    conn = get_db()
+    try:
+        rows = conn.execute('SELECT * FROM cards WHERE archived = 1 AND trashed = 0 ORDER BY id DESC').fetchall()
+        return jsonify([dict(r) for r in rows])
+    finally:
+        conn.close()
+
+@app.route('/api/cards/<int:card_id>/archive', methods=['PUT'])
+def archive_card(card_id):
+    conn = get_db()
+    try:
+        conn.execute('UPDATE cards SET archived = 1, trashed = 0 WHERE id = ?', (card_id,))
+        conn.commit()
+        return '', 204
+    finally:
+        conn.close()
+
+@app.route('/api/cards/<int:card_id>/unarchive', methods=['PUT'])
+def unarchive_card(card_id):
+    conn = get_db()
+    try:
+        conn.execute('UPDATE cards SET archived = 0 WHERE id = ?', (card_id,))
+        conn.commit()
+        return '', 204
+    finally:
+        conn.close()
+
 @app.route('/api/cards/trash', methods=['GET'])
 def get_trash():
     conn = get_db()
@@ -547,8 +578,8 @@ def import_board():
             if not isinstance(tags, list):
                 tags = []
             conn.execute(
-                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline, tags)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline, tags, archived)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (
                     card.get('id'),
                     card.get('column_id'),
@@ -560,6 +591,7 @@ def import_board():
                     int(card.get('done', 0) or 0),
                     card.get('deadline'),
                     json.dumps(tags),
+                    int(card.get('archived', 0) or 0),
                 )
             )
         for t in todos:

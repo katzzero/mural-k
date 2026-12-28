@@ -103,6 +103,11 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
 </div>
 <div class="board" id="board"></div>
 
+<button class="trash-btn" id="archiveBtn" onclick="openArchiveModal()" data-i18n-title="archiveHint" title="Arquivados" style="left:84px;">
+    &#128230;
+    <span class="trash-count" id="archiveCount" style="display:none">0</span>
+</button>
+
 <button class="trash-btn" id="trashBtn" onclick="openTrashModal()" data-i18n-title="trashHint" title="Arraste um card para excluir" ondragover="event.preventDefault();event.dataTransfer.dropEffect='move';this.style.transform='scale(1.3)';this.style.background='#d32f2f';this.style.color='#fff';" ondragleave="this.style.transform='';this.style.background='';this.style.color='';" ondrop="event.preventDefault();event.stopPropagation();this.style.transform='';this.style.background='';this.style.color='';if(typeof dragData!=='undefined'&&dragData){var cid=dragData.id;dragData=null;api('/cards/'+cid,{method:'DELETE'}).then(function(){refresh();}).catch(function(e){alert(__('apiError')+': '+e);});}">
     &#128465;
     <span class="trash-count" id="trashCount" style="display:none">0</span>
@@ -265,6 +270,14 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
     </div>
 </div>
 
+<div class="modal-overlay" id="archiveModal">
+    <div class="modal-box">
+        <h3>&#128230; <span data-i18n="archiveTitle">Arquivados</span></h3>
+        <div id="archiveList" style="min-height:60px;"></div>
+        <div class="modal-btns"><button class="btn-ok" onclick="closeArchiveModal()"><span data-i18n="ok">OK</span></button></div>
+    </div>
+</div>
+
 <div class="modal-overlay" id="trashModal">
     <div class="modal-box">
         <h3>&#128465; <span data-i18n="trashTitle">Lixeira</span></h3>
@@ -302,6 +315,7 @@ var selectedCardTags = [];
 var selectedColColor = '#dfe1e6';
 var globalSettings = {};
 var trashCount = 0;
+var archiveCount = 0;
 var dragData = null;
 var lastCards = [];
 var lastTodosByCard = {};
@@ -317,6 +331,7 @@ var lang = localStorage.getItem('kanban-lang') || 'en';
 var dict = {
   pt: {
     appTitle: 'Mural Kanban', trashHint: 'Arraste um card para excluir',
+    archiveTitle: 'Arquivados', archiveHint: 'Arquivados', archiveEmpty: 'Nenhum card arquivado', archiveCard: 'Arquivar',
     searchPlaceholder: 'Buscar cards...', searchTitle: 'Título', searchDesc: 'Descrição', searchTodos: 'Todos',
     backupTitle: 'Backup', exportBtn: 'Exportar JSON', importBtn: 'Importar JSON',
     importConfirm: 'Importar este arquivo vai substituir o board atual. Continuar?',
@@ -370,6 +385,7 @@ var dict = {
   },
   en: {
     appTitle: 'Mural Kanban', trashHint: 'Drop a card here to delete',
+    archiveTitle: 'Archived', archiveHint: 'Archived', archiveEmpty: 'No archived cards', archiveCard: 'Archive',
     searchPlaceholder: 'Search cards...', searchTitle: 'Title', searchDesc: 'Description', searchTodos: 'Todos',
     backupTitle: 'Backup', exportBtn: 'Export JSON', importBtn: 'Import JSON',
     importConfirm: 'Importing this file will replace the current board. Continue?',
@@ -612,7 +628,8 @@ function refresh(){
         lastTodosByCard = todosByCard;
         renderBoard(lastCards, lastTodosByCard);
         loadTrash();
-    }).catch(function(){loadTrash();});
+        loadArchive();
+    }).catch(function(){loadTrash();loadArchive();});
 }
 
 function onSearchChange(){
@@ -978,7 +995,9 @@ function renderCard(c, container, cardTodos){
     var act=document.createElement('div');act.className='card-act';
     var eb=document.createElement('button');eb.textContent='\u270E';eb.title=__('editCard');
     eb.onclick=function(e){e.stopPropagation();openCardModal(c.column_id,c.id);};
-    act.appendChild(eb);d.appendChild(act);container.appendChild(d);
+    var ab=document.createElement('button');ab.textContent='\uD83D\uDCE6';ab.title=__('archiveCard');
+    ab.onclick=function(e){e.stopPropagation();api('/cards/'+c.id+'/archive',{method:'PUT'}).then(function(){refresh();});};
+    act.appendChild(eb);act.appendChild(ab);d.appendChild(act);container.appendChild(d);
 }
 function openColModal(c){
     editColId=c.id;selectedColColor=c.background_color||'#dfe1e6';
@@ -1203,6 +1222,38 @@ function okGlobal(){
     refresh();
 }
 
+// --- ARCHIVE MODAL ---
+function loadArchive(){
+    api('/cards/archived').then(function(cards){
+        archiveCount = cards ? cards.length : 0;
+        var cnt = document.getElementById('archiveCount');
+        if(archiveCount > 0){ cnt.style.display='flex'; cnt.textContent=archiveCount; }
+        else cnt.style.display='none';
+    });
+}
+function openArchiveModal(){
+    api('/cards/archived').then(function(cards){
+        var list=document.getElementById('archiveList'); list.innerHTML='';
+        if(!cards||cards.length===0) list.innerHTML='<p style="color:#999;font-size:14px;text-align:center;padding:20px;">'+__('archiveEmpty')+'</p>';
+        else{
+            for(var i=0;i<cards.length;i++){
+                var item=document.createElement('div');
+                item.style.cssText='display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px;background:#f5f5f5;margin-bottom:6px;';
+                var dot=document.createElement('span');
+                dot.style.cssText='width:12px;height:12px;border-radius:50%;flex-shrink:0;';
+                dot.style.backgroundColor=cards[i].color||'#fff';
+                var t=document.createElement('span');t.style.cssText='flex:1;font-size:14px;';t.textContent=cards[i].title;
+                var rb=document.createElement('button');rb.textContent=__('restore');
+                rb.style.cssText='padding:6px 14px;border:none;border-radius:6px;background:#0079bf;color:#fff;font-size:13px;cursor:pointer;font-weight:600;';
+                rb.onclick=(function(cid){return function(){api('/cards/'+cid+'/unarchive',{method:'PUT'}).then(function(){openArchiveModal();loadArchive();refresh();});};})(cards[i].id);
+                item.appendChild(dot);item.appendChild(t);item.appendChild(rb);list.appendChild(item);
+            }
+        }
+    });
+    document.getElementById('archiveModal').classList.add('show');
+}
+function closeArchiveModal(){document.getElementById('archiveModal').classList.remove('show');}
+
 // --- TRASH MODAL ---
 function openTrashModal(){
     api('/cards/trash').then(function(cards){
@@ -1300,6 +1351,7 @@ applySettings();applyLang();refresh();
 document.getElementById('cardModal').onclick=function(e){if(e.target===this) closeCardModal();};
 document.getElementById('colModal').onclick=function(e){if(e.target===this) closeColModal();};
 document.getElementById('globalModal').onclick=function(e){if(e.target===this) closeGlobalModal();};
+document.getElementById('archiveModal').onclick=function(e){if(e.target===this) closeArchiveModal();};
 document.getElementById('trashModal').onclick=function(e){if(e.target===this) closeTrashModal();};
 document.getElementById('shortcutsModal').onclick=function(e){if(e.target===this) closeShortcutsModal();};
 document.getElementById('globalRadius').oninput=function(){
@@ -1319,7 +1371,7 @@ function isTypingTarget(el){
     return false;
 }
 function anyModalOpen(){
-    return ['trashModal','globalModal','colModal','cardModal','shortcutsModal'].some(function(id){
+    return ['trashModal','archiveModal','globalModal','colModal','cardModal','shortcutsModal'].some(function(id){
         var el=document.getElementById(id); return el && el.classList.contains('show');
     });
 }
@@ -1334,6 +1386,7 @@ function closeShortcutsModal(){
 document.onkeydown=function(e){
     if(e.key==='Escape'){
         if(document.getElementById('shortcutsModal') && document.getElementById('shortcutsModal').classList.contains('show')){closeShortcutsModal();return;}
+        if(document.getElementById('archiveModal') && document.getElementById('archiveModal').classList.contains('show')){closeArchiveModal();return;}
         if(document.getElementById('trashModal').classList.contains('show')){closeTrashModal();return;}
         if(document.getElementById('globalModal').classList.contains('show')){closeGlobalModal();return;}
         if(document.getElementById('colModal').classList.contains('show')){closeColModal();return;}

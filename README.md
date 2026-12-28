@@ -93,6 +93,9 @@ docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k mural-k
 | POST | /api/todos | Create a todo |
 | PUT | /api/todos/:id | Update a todo |
 | DELETE | /api/todos/:id | Delete a todo |
+| GET | /api/cards/archived | List archived cards |
+| PUT | /api/cards/:id/archive | Archive a card |
+| PUT | /api/cards/:id/unarchive | Restore an archived card |
 | GET | /api/cards/trash | List trashed cards |
 | PUT | /api/cards/:id/restore | Restore a card from trash |
 | DELETE | /api/cards/trash/clear | Permanently delete all trashed cards |
