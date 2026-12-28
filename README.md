@@ -22,7 +22,7 @@ A self-hosted Kanban board built with Flask, SQLite, and vanilla JavaScript, run
 ### Using Docker
 
 ```bash
-docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k katzzero/mural-k
+docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k ghcr.io/katzzero/mural-k
 ```
 
 Open http://localhost:8080
@@ -55,7 +55,7 @@ Column settings (background color, accent color, proportional width) are stored 
 The SQLite database is stored at `/data/k.sqlite` inside the container. Use a Docker volume to persist it:
 
 ```bash
-docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k katzzero/mural-k
+docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k ghcr.io/katzzero/mural-k
 ```
 
 ## Build from source

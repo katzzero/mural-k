@@ -41,11 +41,11 @@ Multi-stage build: builder stage installs Python packages, final image is Alpine
 ## CI/CD
 
 `.github/workflows/docker-push.yml` triggers on:
-- Push to `main` → pushes `katzzero/mural-k:latest` + `ghcr.io/<owner>/mural-k:latest`
-- Push tag `v*` → pushes semver tags to both registries
+- Push to `main` → pushes `ghcr.io/<owner>/mural-k:latest`
+- Push tag `v*` → pushes semver tags to GHCR
 - PR → builds only (no push)
 
-Docker Hub secrets: `DOCKER_USERNAME` / `DOCKER_PASSWORD`. GHCR uses `GITHUB_TOKEN` (automatic).
+Publishes to GHCR only. Authentication uses `GITHUB_TOKEN` (automatic).
 
 ## Key Gotchas
 
