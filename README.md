@@ -97,6 +97,8 @@ docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k mural-k
 | PUT | /api/cards/:id/restore | Restore a card from trash |
 | DELETE | /api/cards/trash/clear | Permanently delete all trashed cards |
 | POST | /api/reset | Reset board to default columns (destructive) |
+| GET | /api/export | Export board data as JSON |
+| POST | /api/import | Import board data from JSON (destructive) |
 | GET | /health | Health check |
 
 ## License

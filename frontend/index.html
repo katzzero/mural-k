@@ -18,6 +18,10 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
 .lang-btn.active { background:rgba(255,255,255,0.5); box-shadow:0 0 0 2px rgba(255,255,255,0.3); }
 .settings-btn { background: rgba(255,255,255,0.25); border: none; color: #fff; font-size: 22px; width: 44px; height: 44px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0; }
 .settings-btn:hover { background: rgba(255,255,255,0.4); }
+.search-bar { display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
+.search-bar input[type="text"] { padding:8px 12px; border:none; border-radius:8px; font-size:14px; min-width:220px; }
+.search-bar label { color:#fff; font-size:13px; display:flex; align-items:center; gap:4px; cursor:pointer; user-select:none; }
+.search-bar input[type="checkbox"] { width:16px; height:16px; cursor:pointer; }
 .board { display: flex; gap: 16px; overflow-x: auto; padding: 10px 0; min-height: calc(100vh - 140px); align-items: flex-start; }
 .col { background: #dfe1e6; border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; box-shadow: 0 2px 8px rgba(0,0,0,0.15); max-height: calc(100vh - 160px); }
 .col.dragging-col { outline: 2px dashed #fff; outline-offset: -2px; }
@@ -90,6 +94,12 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
         </div>
         <button class="settings-btn" onclick="openGlobalModal()">&#9881;</button>
     </div>
+</div>
+<div class="search-bar">
+    <input type="text" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Buscar cards..." oninput="onSearchChange()">
+    <label><input type="checkbox" id="searchTitle" checked onchange="onSearchChange()"> <span data-i18n="searchTitle">Título</span></label>
+    <label><input type="checkbox" id="searchDesc" checked onchange="onSearchChange()"> <span data-i18n="searchDesc">Descrição</span></label>
+    <label><input type="checkbox" id="searchTodos" onchange="onSearchChange()"> <span data-i18n="searchTodos">Todos</span></label>
 </div>
 <div class="board" id="board"></div>
 
@@ -210,12 +220,28 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
         </label>
         <input type="number" id="deadlineAlertDays" value="7" min="1" max="90" style="width:80px;padding:6px 10px;border:2px solid #e0e0e0;border-radius:8px;font-size:14px;margin-top:4px;">
         <span style="font-size:13px;color:#777;margin-left:8px;" data-i18n="days">dias</span>
+        <label style="font-weight:400;font-size:13px;margin-top:10px;display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="deadlineSortChk" style="width:18px;height:18px;cursor:pointer;">
+            <span data-i18n="deadlineSortLabel">Ordenar e realçar cards por deadline</span>
+        </label>
+        <label style="font-weight:400;font-size:13px;margin-top:10px;display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="shortcutsEnabledChk" style="width:18px;height:18px;cursor:pointer;">
+            <span data-i18n="shortcutsEnabledLabel">Ativar atalhos de teclado</span>
+        </label>
 
         <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0;">
 
         <label style="margin-top:0;" data-i18n="presetColors">Cores predefinidas</label>
         <p style="font-size:12px;color:#999;margin-bottom:8px;" data-i18n="presetColorsHint">Altere as cores dispon&iacute;veis na paleta</p>
         <div class="palette-picker" id="palettePicker"></div>
+
+        <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0;">
+        <label style="margin-top:0;" data-i18n="backupTitle">Backup</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button class="btn-cancel" onclick="exportBoard()" style="flex:1;min-width:120px;" data-i18n="exportBtn">Exportar JSON</button>
+            <button class="btn-cancel" onclick="document.getElementById('importFile').click()" style="flex:1;min-width:120px;" data-i18n="importBtn">Importar JSON</button>
+            <input type="file" id="importFile" accept="application/json,.json" style="display:none" onchange="importBoardFile(event)">
+        </div>
 
         <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -235,6 +261,24 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
     </div>
 </div>
 
+<div class="modal-overlay" id="shortcutsModal">
+    <div class="modal-box">
+        <h3 data-i18n="shortcutsTitle">Atalhos de teclado</h3>
+        <div style="font-size:14px;line-height:1.8;color:#333;">
+            <div><b>/</b> — <span data-i18n="scSearch">Focar busca</span></div>
+            <div><b>N</b> — <span data-i18n="scNew">Novo card (primeira coluna)</span></div>
+            <div><b>1-9</b> — <span data-i18n="scNewCol">Novo card na coluna N</span></div>
+            <div><b>E</b> — <span data-i18n="scExport">Exportar JSON</span></div>
+            <div><b>I</b> — <span data-i18n="scImport">Importar JSON</span></div>
+            <div><b>S</b> — <span data-i18n="scSettings">Abrir configurações</span></div>
+            <div><b>L</b> — <span data-i18n="scLang">Alternar idioma PT/EN</span></div>
+            <div><b>?</b> — <span data-i18n="scHelp">Mostrar esta ajuda</span></div>
+            <div><b>Esc</b> — <span data-i18n="scEsc">Fechar modal / limpar busca</span></div>
+        </div>
+        <div class="modal-btns"><button class="btn-ok" onclick="closeShortcutsModal()"><span data-i18n="ok">OK</span></button></div>
+    </div>
+</div>
+
 <script>
 var API = '/api';
 var columns = [];
@@ -246,6 +290,8 @@ var selectedColColor = '#dfe1e6';
 var globalSettings = {};
 var trashCount = 0;
 var dragData = null;
+var lastCards = [];
+var lastTodosByCard = {};
 
 try { var g = localStorage.getItem('kanban-settings'); if(g) globalSettings = JSON.parse(g); } catch(e){}
 if(!globalSettings || typeof globalSettings !== 'object') globalSettings = {};
@@ -258,6 +304,11 @@ var lang = localStorage.getItem('kanban-lang') || 'en';
 var dict = {
   pt: {
     appTitle: 'Mural Kanban', trashHint: 'Arraste um card para excluir',
+    searchPlaceholder: 'Buscar cards...', searchTitle: 'Título', searchDesc: 'Descrição', searchTodos: 'Todos',
+    backupTitle: 'Backup', exportBtn: 'Exportar JSON', importBtn: 'Importar JSON',
+    importConfirm: 'Importar este arquivo vai substituir o board atual. Continuar?',
+    importError: 'Erro ao importar arquivo',
+    shortcutsTitle: 'Atalhos de teclado', scSearch:'Focar busca', scNew:'Novo card (primeira coluna)', scNewCol:'Novo card na coluna N', scExport:'Exportar JSON', scImport:'Importar JSON', scSettings:'Abrir configurações', scLang:'Alternar idioma PT/EN', scHelp:'Mostrar esta ajuda', scEsc:'Fechar modal / limpar busca',
     cardNewTitle: 'Nova tarefa', cardEditTitle: 'Editar tarefa',
     title: 'Título', titlePlaceholder: 'Título da tarefa',
     description: 'Descrição', descPlaceholder: 'Detalhes adicionais',
@@ -286,6 +337,8 @@ var dict = {
     showTitle: 'Exibir título no card',
     requireTitle: 'Exigir título (se desligado, pode ficar em branco)',
     deadlineAlert: 'Alerta de deadline: quantos dias antes começa a reduzir a barra',
+    deadlineSortLabel: 'Ordenar e realçar cards por deadline',
+    shortcutsEnabledLabel: 'Ativar atalhos de teclado',
     days: 'dias', presetColors: 'Cores predefinidas',
     presetColorsHint: 'Altere as cores disponíveis na paleta',
     addTask: '+ Adicionar tarefa', editCard: 'Editar',
@@ -303,6 +356,11 @@ var dict = {
   },
   en: {
     appTitle: 'Mural Kanban', trashHint: 'Drop a card here to delete',
+    searchPlaceholder: 'Search cards...', searchTitle: 'Title', searchDesc: 'Description', searchTodos: 'Todos',
+    backupTitle: 'Backup', exportBtn: 'Export JSON', importBtn: 'Import JSON',
+    importConfirm: 'Importing this file will replace the current board. Continue?',
+    importError: 'Error importing file',
+    shortcutsTitle: 'Keyboard shortcuts', scSearch:'Focus search', scNew:'New card (first column)', scNewCol:'New card in column N', scExport:'Export JSON', scImport:'Import JSON', scSettings:'Open settings', scLang:'Toggle PT/EN language', scHelp:'Show this help', scEsc:'Close modal / clear search',
     cardNewTitle: 'New task', cardEditTitle: 'Edit task',
     title: 'Title', titlePlaceholder: 'Task title',
     description: 'Description', descPlaceholder: 'Additional details',
@@ -331,6 +389,8 @@ var dict = {
     showTitle: 'Show title on card',
     requireTitle: 'Require title (if off, title can be blank)',
     deadlineAlert: 'Deadline alert: how many days before the bar starts shrinking',
+    deadlineSortLabel: 'Sort and highlight cards by deadline',
+    shortcutsEnabledLabel: 'Enable keyboard shortcuts',
     days: 'days', presetColors: 'Preset colors',
     presetColorsHint: 'Change the available colors in the palette',
     addTask: '+ Add task', editCard: 'Edit',
@@ -506,7 +566,17 @@ function renderCol(c, cards, todosByCard){
     var board = document.getElementById('board');
     board.appendChild(col);
 
-    var colCards = cards.filter(function(card){ return card.column_id === c.id; });
+    var colCards = cards.filter(function(card){ return card.column_id === c.id && cardMatchesSearch(card, todosByCard); });
+    if(globalSettings.deadlineSort !== false){
+        colCards.sort(function(a,b){
+            var da=a.deadline||''; var db=b.deadline||'';
+            if(!da && !db) return (a.order_index||0)-(b.order_index||0);
+            if(!da) return 1;
+            if(!db) return -1;
+            if(da===db) return (a.order_index||0)-(b.order_index||0);
+            return da<db?-1:1;
+        });
+    }
     cnt.textContent = colCards.length;
     for(var i=0;i<colCards.length;i++) renderCard(colCards[i], body, todosByCard[colCards[i].id] || []);
 }
@@ -523,9 +593,39 @@ function refresh(){
             if(!todosByCard[t.card_id]) todosByCard[t.card_id]=[];
             todosByCard[t.card_id].push(t);
         }
-        renderBoard(cards || [], todosByCard);
+        lastCards = cards || [];
+        lastTodosByCard = todosByCard;
+        renderBoard(lastCards, lastTodosByCard);
         loadTrash();
     }).catch(function(){loadTrash();});
+}
+
+function onSearchChange(){
+    renderBoard(lastCards, lastTodosByCard);
+}
+
+function getSearchState(){
+    var el = document.getElementById('searchInput');
+    var q = el ? (el.value||'').trim().toLowerCase() : '';
+    return {
+        q:q,
+        title: !!(document.getElementById('searchTitle') && document.getElementById('searchTitle').checked),
+        desc: !!(document.getElementById('searchDesc') && document.getElementById('searchDesc').checked),
+        todos: !!(document.getElementById('searchTodos') && document.getElementById('searchTodos').checked)
+    };
+}
+
+function cardMatchesSearch(card, todosByCard){
+    var s = getSearchState();
+    if(!s.q) return true;
+    var hay = '';
+    if(s.title) hay += ' ' + (card.title||'');
+    if(s.desc) hay += ' ' + (card.description||'');
+    if(s.todos){
+        var ts = (todosByCard && todosByCard[card.id]) || [];
+        for(var i=0;i<ts.length;i++) hay += ' ' + (ts[i].text||'');
+    }
+    return hay.toLowerCase().indexOf(s.q) !== -1;
 }
 
 // --- ADD COLUMN ---
@@ -825,7 +925,7 @@ function renderCard(c, container, cardTodos){
         var label=document.createElement('span');
         label.style.cssText='font-size:11px;color:#888;';
         if(cardDone) label.textContent=__('completed');
-        else if(diffDays<=0) {label.textContent=__('overdue');d.style.border='2px solid #e53935';}
+        else if(diffDays<=0) {label.textContent=__('overdue'); if(globalSettings.deadlineSort!==false) d.style.border='2px solid #e53935';}
         else if(diffDays===1) label.textContent=__('singleDay');
         else label.textContent=__('daysLeft',{n:diffDays});
 
@@ -877,6 +977,8 @@ function openGlobalModal(){
     document.getElementById('showTitleChk').checked=globalSettings.showTitle!==false;
     document.getElementById('requireTitleChk').checked=globalSettings.requireTitle===true;
     document.getElementById('deadlineAlertDays').value=globalSettings.deadlineAlertDays||7;
+    document.getElementById('deadlineSortChk').checked=globalSettings.deadlineSort!==false;
+    document.getElementById('shortcutsEnabledChk').checked=globalSettings.shortcutsEnabled!==false;
     toggleTitleOpts();
     var radios=document.getElementsByName('widthMode');
     for(var i=0;i<radios.length;i++) radios[i].checked=(radios[i].value===widthMode);
@@ -992,6 +1094,8 @@ function okGlobal(){
     globalSettings.showTitle=document.getElementById('showTitleChk').checked;
     globalSettings.requireTitle=document.getElementById('requireTitleChk').checked;
     globalSettings.deadlineAlertDays=parseInt(document.getElementById('deadlineAlertDays').value,10)||7;
+    globalSettings.deadlineSort=document.getElementById('deadlineSortChk').checked;
+    globalSettings.shortcutsEnabled=document.getElementById('shortcutsEnabledChk').checked;
     globalSettings.palette=palette.slice();
     saveGlobalState();
     document.getElementById('globalModal').classList.remove('show');
@@ -1020,6 +1124,45 @@ function openTrashModal(){
     });document.getElementById('trashModal').classList.add('show');
 }
 function closeTrashModal(){document.getElementById('trashModal').classList.remove('show');}
+
+// --- EXPORT / IMPORT ---
+function exportBoard(){
+    api('/export').then(function(data){
+        data.settings = globalSettings || {};
+        data.exported_at = new Date().toISOString();
+        var blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'mural-k-backup.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function(){URL.revokeObjectURL(a.href);}, 1000);
+    }).catch(function(e){alert(__('apiError')+': '+e);});
+}
+function importBoardFile(ev){
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if(!file) return;
+    if(!confirm(__('importConfirm'))) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+        try {
+            var data = JSON.parse(reader.result);
+            api('/import', {method:'POST', body: JSON.stringify(data)}).then(function(){
+                if(data.settings && typeof data.settings === 'object'){
+                    globalSettings = data.settings;
+                    palette = globalSettings.palette || palette;
+                    widthMode = globalSettings.widthMode || widthMode;
+                    absWidth = globalSettings.absWidth || absWidth;
+                    saveGlobalState();
+                    applySettings(); applyLang();
+                }
+                refresh();
+                closeGlobalModal();
+            }).catch(function(e){alert(__('importError')+': '+e);});
+        } catch(e){ alert(__('importError')+': '+e); }
+    };
+    reader.readAsText(file);
+}
 
 // --- RESET / CLEAR ---
 function resetApp(){
@@ -1057,6 +1200,7 @@ document.getElementById('cardModal').onclick=function(e){if(e.target===this) clo
 document.getElementById('colModal').onclick=function(e){if(e.target===this) closeColModal();};
 document.getElementById('globalModal').onclick=function(e){if(e.target===this) closeGlobalModal();};
 document.getElementById('trashModal').onclick=function(e){if(e.target===this) closeTrashModal();};
+document.getElementById('shortcutsModal').onclick=function(e){if(e.target===this) closeShortcutsModal();};
 document.getElementById('globalRadius').oninput=function(){
     document.getElementById('globalRadiusVal').textContent=this.value+'px';
     document.documentElement.style.setProperty('--radius',this.value+'px');
@@ -1066,12 +1210,52 @@ document.getElementById('colWidthPct').oninput=function(){document.getElementByI
 var radios=document.getElementsByName('widthMode');
 for(var i=0;i<radios.length;i++) radios[i].onchange=function(){toggleWidthOptions();};
 
+function isTypingTarget(el){
+    if(!el) return false;
+    var tag=(el.tagName||'').toLowerCase();
+    if(tag==='input'||tag==='textarea'||tag==='select') return true;
+    if(el.isContentEditable) return true;
+    return false;
+}
+function anyModalOpen(){
+    return ['trashModal','globalModal','colModal','cardModal','shortcutsModal'].some(function(id){
+        var el=document.getElementById(id); return el && el.classList.contains('show');
+    });
+}
+function openShortcutsModal(){
+    var m=document.getElementById('shortcutsModal');
+    if(m) m.classList.add('show');
+}
+function closeShortcutsModal(){
+    var m=document.getElementById('shortcutsModal');
+    if(m) m.classList.remove('show');
+}
 document.onkeydown=function(e){
     if(e.key==='Escape'){
-        if(document.getElementById('trashModal').classList.contains('show'))closeTrashModal();
-        else if(document.getElementById('globalModal').classList.contains('show'))closeGlobalModal();
-        else if(document.getElementById('colModal').classList.contains('show'))closeColModal();
-        else if(document.getElementById('cardModal').classList.contains('show'))closeCardModal();
+        if(document.getElementById('shortcutsModal') && document.getElementById('shortcutsModal').classList.contains('show')){closeShortcutsModal();return;}
+        if(document.getElementById('trashModal').classList.contains('show')){closeTrashModal();return;}
+        if(document.getElementById('globalModal').classList.contains('show')){closeGlobalModal();return;}
+        if(document.getElementById('colModal').classList.contains('show')){closeColModal();return;}
+        if(document.getElementById('cardModal').classList.contains('show')){closeCardModal();return;}
+        var si=document.getElementById('searchInput');
+        if(si && si.value){ si.value=''; onSearchChange(); return; }
+        return;
+    }
+    if(isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(anyModalOpen()) return;
+    if(globalSettings.shortcutsEnabled===false) return;
+    var k=e.key.toLowerCase();
+    if(k==='/'){ e.preventDefault(); var si=document.getElementById('searchInput'); if(si) si.focus(); return; }
+    if(k==='n'){ if(columns && columns[0]) openCardModal(columns[0].id); return; }
+    if(k==='e'){ exportBoard(); return; }
+    if(k==='i'){ document.getElementById('importFile').click(); return; }
+    if(k==='s'){ openGlobalModal(); return; }
+    if(k==='l'){ setLang(lang==='pt'?'en':'pt'); return; }
+    if(k==='?'){ openShortcutsModal(); return; }
+    if(k>='1' && k<='9'){
+        var idx=parseInt(k,10)-1;
+        if(columns && columns[idx]) openCardModal(columns[idx].id);
+        return;
     }
 };
 document.body.addEventListener('dragover',function(e){e.preventDefault();});

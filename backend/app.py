@@ -53,6 +53,14 @@ def handle_integrity_error(e):
 def handle_too_large(e):
     return jsonify({'error': 'request body too large'}), 413
 
+@app.errorhandler(ValueError)
+def handle_value_error(e):
+    return jsonify({'error': 'invalid input'}), 400
+
+@app.errorhandler(TypeError)
+def handle_type_error(e):
+    return jsonify({'error': 'invalid input'}), 400
+
 def init_db():
     db_dir = os.path.dirname(DB_PATH)
     if db_dir:
@@ -454,6 +462,90 @@ def reset_all():
         conn.execute("INSERT INTO columns (title, order_index, background_color, accent_color, width, height, radius) VALUES ('A Fazer', 0, '#ffecb3', '#ffa726', 280, '', 12)")
         conn.execute("INSERT INTO columns (title, order_index, background_color, accent_color, width, height, radius) VALUES ('Em Andamento', 1, '#bbdefb', '#42a5f5', 280, '', 12)")
         conn.execute("INSERT INTO columns (title, order_index, background_color, accent_color, width, height, radius) VALUES ('Concluído', 2, '#c8e6c9', '#66bb6a', 280, '', 12)")
+        conn.commit()
+        return jsonify({'ok': True}), 200
+    finally:
+        conn.close()
+
+
+@app.route('/api/export', methods=['GET'])
+def export_board():
+    conn = get_db()
+    try:
+        cols = [dict(r) for r in conn.execute('SELECT * FROM columns ORDER BY order_index').fetchall()]
+        cards = [dict(r) for r in conn.execute('SELECT * FROM cards ORDER BY column_id, order_index').fetchall()]
+        todos = [dict(r) for r in conn.execute('SELECT * FROM todos ORDER BY card_id, order_index').fetchall()]
+        return jsonify({'version': 1, 'columns': cols, 'cards': cards, 'todos': todos})
+    finally:
+        conn.close()
+
+
+@app.route('/api/import', methods=['POST'])
+def import_board():
+    data, err = get_json()
+    if err:
+        return jsonify({'error': err[0]}), err[1]
+    if not data or not isinstance(data, dict):
+        return jsonify({'error': 'invalid import payload'}), 400
+    cols = data.get('columns')
+    cards = data.get('cards')
+    todos = data.get('todos')
+    if not isinstance(cols, list) or not isinstance(cards, list) or not isinstance(todos, list):
+        return jsonify({'error': 'columns, cards and todos must be arrays'}), 400
+    conn = get_db()
+    try:
+        conn.execute('DELETE FROM todos')
+        conn.execute('DELETE FROM cards')
+        conn.execute('DELETE FROM columns')
+        for c in cols:
+            if not isinstance(c, dict):
+                return jsonify({'error': 'invalid column'}), 400
+            conn.execute(
+                '''INSERT INTO columns (id, title, order_index, background_color, accent_color, width, height, radius)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                (
+                    c.get('id'),
+                    str(c.get('title', '')).strip() or 'Column',
+                    int(c.get('order_index', 0) or 0),
+                    c.get('background_color', '#dfe1e6'),
+                    c.get('accent_color', '#90a4ae'),
+                    int(c.get('width', 280) or 280),
+                    c.get('height', ''),
+                    int(c.get('radius', 12) or 12),
+                )
+            )
+        for card in cards:
+            if not isinstance(card, dict):
+                return jsonify({'error': 'invalid card'}), 400
+            conn.execute(
+                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (
+                    card.get('id'),
+                    card.get('column_id'),
+                    str(card.get('title', '')),
+                    card.get('description', ''),
+                    card.get('color', '#ffffff'),
+                    int(card.get('order_index', 0) or 0),
+                    int(card.get('trashed', 0) or 0),
+                    int(card.get('done', 0) or 0),
+                    card.get('deadline'),
+                )
+            )
+        for t in todos:
+            if not isinstance(t, dict):
+                return jsonify({'error': 'invalid todo'}), 400
+            conn.execute(
+                '''INSERT INTO todos (id, card_id, text, checked, order_index)
+                   VALUES (?, ?, ?, ?, ?)''',
+                (
+                    t.get('id'),
+                    t.get('card_id'),
+                    str(t.get('text', '')),
+                    int(t.get('checked', 0) or 0),
+                    int(t.get('order_index', 0) or 0),
+                )
+            )
         conn.commit()
         return jsonify({'ok': True}), 200
     finally:
