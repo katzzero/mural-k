@@ -39,6 +39,17 @@ Mural settings (name, background color, border radius, column width mode, palett
 
 Column settings (background color, accent color, proportional width) are stored per column in the SQLite database and persist across restarts.
 
+### Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `KANBAN_FRONTEND` | auto-detected | Path to frontend files |
+| `KANBAN_DB` | auto-detected | SQLite database path |
+| `KANBAN_CORS_ORIGINS` | `*` (open) | CORS origins: `*` (default, open), comma-separated origins, or `none` to disable CORS |
+| `KANBAN_MAX_BODY_MB` | `50` | Max request body size in MB (`<= 0` disables the limit) |
+
+> Security note: by default CORS is open and there is no authentication. This is intended for local/trusted-network self-hosting. If exposed beyond a trusted network, restrict CORS and/or place the app behind an authenticating reverse proxy.
+
 ## Data Persistence
 
 The SQLite database is stored at `/data/k.sqlite` inside the container. Use a Docker volume to persist it:
@@ -70,17 +81,23 @@ docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k mural-k
 | GET | /api/columns | List all columns |
 | POST | /api/columns | Create a column |
 | PUT | /api/columns/:id | Update a column |
-| DELETE | /api/columns/:id | Delete a column |
+| DELETE | /api/columns/:id | Delete a column (moves its cards to trash) |
 | GET | /api/columns/:id/cards | List cards in a column |
+| GET | /api/cards | List all non-trashed cards |
 | POST | /api/cards | Create a card |
 | PUT | /api/cards/:id | Update a card |
 | DELETE | /api/cards/:id | Move card to trash |
+| POST | /api/cards/reorder | Reorder/move cards (`[{id,column_id,order_index}]`) |
 | GET | /api/cards/:id/todos | List todos on a card |
+| GET | /api/todos | List all todos |
 | POST | /api/todos | Create a todo |
 | PUT | /api/todos/:id | Update a todo |
 | DELETE | /api/todos/:id | Delete a todo |
 | GET | /api/cards/trash | List trashed cards |
 | PUT | /api/cards/:id/restore | Restore a card from trash |
+| DELETE | /api/cards/trash/clear | Permanently delete all trashed cards |
+| POST | /api/reset | Reset board to default columns (destructive) |
+| GET | /health | Health check |
 
 ## License
 

@@ -9,7 +9,23 @@ FRONTEND_DIR = os.environ.get('KANBAN_FRONTEND',
     else os.path.join(BASE_DIR, 'frontend'))
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
-CORS(app)
+_max_body_mb = os.environ.get('KANBAN_MAX_BODY_MB', '50').strip()
+try:
+    _max_body_mb_value = int(_max_body_mb)
+except ValueError:
+    _max_body_mb_value = 50
+if _max_body_mb_value > 0:
+    app.config['MAX_CONTENT_LENGTH'] = _max_body_mb_value * 1024 * 1024
+
+# CORS: open by default for easy self-hosting; set KANBAN_CORS_ORIGINS to restrict.
+# Examples: "*" (default), "https://example.com,http://localhost:8080", or "none" to disable.
+_cors_origins = os.environ.get('KANBAN_CORS_ORIGINS', '*').strip()
+if _cors_origins.lower() in ('none', 'same-origin', 'off', 'disabled'):
+    pass  # no CORS headers (same-origin only)
+elif _cors_origins == '*':
+    CORS(app)
+else:
+    CORS(app, origins=[o.strip() for o in _cors_origins.split(',') if o.strip()])
 
 DB_PATH = os.environ.get('KANBAN_DB',
     '/data/k.sqlite' if os.path.isdir('/data')
@@ -20,6 +36,7 @@ def get_db():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
     return conn
 
 def get_json():
@@ -28,7 +45,18 @@ def get_json():
         return None, ('Invalid JSON', 400)
     return data, None
 
+@app.errorhandler(sqlite3.IntegrityError)
+def handle_integrity_error(e):
+    return jsonify({'error': 'database integrity error'}), 400
+
+@app.errorhandler(413)
+def handle_too_large(e):
+    return jsonify({'error': 'request body too large'}), 413
+
 def init_db():
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = get_db()
     try:
         conn.execute('''CREATE TABLE IF NOT EXISTS columns (
@@ -61,6 +89,8 @@ def init_db():
             order_index INTEGER NOT NULL,
             FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
         )''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_cards_column_order ON cards(column_id, trashed, order_index)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_todos_card_order ON todos(card_id, order_index)')
         # migrations for existing databases
         for migration in [
             ("ALTER TABLE columns ADD COLUMN radius INTEGER DEFAULT 12",),
@@ -106,10 +136,10 @@ def create_column():
         return jsonify({'error': 'title cannot be empty'}), 400
     conn = get_db()
     try:
-        max_order = conn.execute('SELECT COALESCE(MAX(order_index), 0) FROM columns').fetchone()[0]
         cur = conn.execute(
-            'INSERT INTO columns (title, order_index, background_color, accent_color, width, height) VALUES (?, ?, ?, ?, ?, ?)',
-            (title, max_order + 1, data.get('background_color', '#dfe1e6'), data.get('accent_color', '#90a4ae'), data.get('width', 280), data.get('height', ''))
+            """INSERT INTO columns (title, order_index, background_color, accent_color, width, height, radius)
+               VALUES (?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM columns), ?, ?, ?, ?, ?)""",
+            (title, data.get('background_color', '#dfe1e6'), data.get('accent_color', '#90a4ae'), data.get('width', 280), data.get('height', ''), data.get('radius', 12))
         )
         conn.commit()
         col_id = cur.lastrowid
@@ -128,7 +158,22 @@ def update_column(col_id):
     conn = get_db()
     try:
         allowed_fields = {'title', 'order_index', 'background_color', 'accent_color', 'width', 'height', 'radius'}
-        fields = {k: v for k, v in data.items() if k in allowed_fields}
+        fields = {}
+        for k, v in data.items():
+            if k not in allowed_fields:
+                continue
+            if k in ('order_index', 'width', 'radius'):
+                try:
+                    fields[k] = int(v)
+                except (TypeError, ValueError):
+                    return jsonify({'error': f'{k} must be an integer'}), 400
+            elif k == 'title':
+                title = str(v).strip()
+                if not title:
+                    return jsonify({'error': 'title cannot be empty'}), 400
+                fields[k] = title
+            else:
+                fields[k] = v
         if not fields:
             return jsonify({'error': 'no valid fields to update'}), 400
         set_clause = ', '.join(f'{k} = ?' for k in fields)
@@ -178,18 +223,16 @@ def create_card():
         return jsonify({'error': err[0]}), err[1]
     if not data or 'column_id' not in data or 'title' not in data:
         return jsonify({'error': 'column_id and title are required'}), 400
+    title = str(data['title']).strip()
     conn = get_db()
     try:
         col = conn.execute('SELECT id FROM columns WHERE id = ?', (data['column_id'],)).fetchone()
         if not col:
             return jsonify({'error': 'column not found'}), 404
-        max_order = conn.execute(
-            'SELECT COALESCE(MAX(order_index), 0) FROM cards WHERE column_id = ?',
-            (data['column_id'],)
-        ).fetchone()[0]
         cur = conn.execute(
-            'INSERT INTO cards (column_id, title, description, color, deadline, order_index) VALUES (?, ?, ?, ?, ?, ?)',
-            (data['column_id'], data['title'], data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), max_order + 1)
+            """INSERT INTO cards (column_id, title, description, color, deadline, order_index)
+               VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM cards WHERE column_id = ?))""",
+            (data['column_id'], title, data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), data['column_id'])
         )
         conn.commit()
         card_id = cur.lastrowid
@@ -213,7 +256,17 @@ def update_card(card_id):
             if k not in allowed_fields:
                 continue
             if k == 'done':
-                fields[k] = int(v)
+                try:
+                    fields[k] = int(v)
+                except (TypeError, ValueError):
+                    return jsonify({'error': 'done must be an integer'}), 400
+            elif k in ('order_index', 'column_id'):
+                try:
+                    fields[k] = int(v)
+                except (TypeError, ValueError):
+                    return jsonify({'error': f'{k} must be an integer'}), 400
+            elif k == 'title':
+                fields[k] = str(v).strip()
             else:
                 fields[k] = v
         if not fields:
@@ -248,6 +301,15 @@ def get_todos(card_id):
     finally:
         conn.close()
 
+@app.route('/api/todos', methods=['GET'])
+def get_all_todos():
+    conn = get_db()
+    try:
+        rows = conn.execute('SELECT * FROM todos ORDER BY card_id, order_index').fetchall()
+        return jsonify([dict(r) for r in rows])
+    finally:
+        conn.close()
+
 @app.route('/api/todos', methods=['POST'])
 def create_todo():
     data, err = get_json()
@@ -255,15 +317,18 @@ def create_todo():
         return jsonify({'error': err[0]}), err[1]
     if not data or 'card_id' not in data or 'text' not in data:
         return jsonify({'error': 'card_id and text are required'}), 400
+    text = str(data['text']).strip()
+    if not text:
+        return jsonify({'error': 'text cannot be empty'}), 400
     conn = get_db()
     try:
         card = conn.execute('SELECT id FROM cards WHERE id = ?', (data['card_id'],)).fetchone()
         if not card:
             return jsonify({'error': 'card not found'}), 404
-        max_order = conn.execute('SELECT COALESCE(MAX(order_index), 0) FROM todos WHERE card_id = ?', (data['card_id'],)).fetchone()[0]
         cur = conn.execute(
-            'INSERT INTO todos (card_id, text, checked, order_index) VALUES (?, ?, 0, ?)',
-            (data['card_id'], data['text'], max_order + 1)
+            """INSERT INTO todos (card_id, text, checked, order_index)
+               VALUES (?, ?, 0, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM todos WHERE card_id = ?))""",
+            (data['card_id'], text, data['card_id'])
         )
         conn.commit()
         todo_id = cur.lastrowid
@@ -287,7 +352,20 @@ def update_todo(todo_id):
             if k not in allowed_fields:
                 continue
             if k == 'checked':
-                fields[k] = int(v)
+                try:
+                    fields[k] = int(v)
+                except (TypeError, ValueError):
+                    return jsonify({'error': 'checked must be an integer'}), 400
+            elif k == 'order_index':
+                try:
+                    fields[k] = int(v)
+                except (TypeError, ValueError):
+                    return jsonify({'error': 'order_index must be an integer'}), 400
+            elif k == 'text':
+                text = str(v).strip()
+                if not text:
+                    return jsonify({'error': 'text cannot be empty'}), 400
+                fields[k] = text
             else:
                 fields[k] = v
         if not fields:
@@ -355,7 +433,7 @@ def reorder_cards():
     conn = get_db()
     try:
         for item in data:
-            if 'id' not in item or 'column_id' not in item or 'order_index' not in item:
+            if not isinstance(item, dict) or 'id' not in item or 'column_id' not in item or 'order_index' not in item:
                 return jsonify({'error': 'each item must have id, column_id, and order_index'}), 400
             conn.execute(
                 'UPDATE cards SET column_id = ?, order_index = ? WHERE id = ?',
@@ -396,6 +474,7 @@ def clear_trash():
 def health():
     return 'OK'
 
+init_db()
+
 if __name__ == '__main__':
-    init_db()
     app.run(host='0.0.0.0', port=5000, debug=False)
