@@ -1,8 +1,11 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from werkzeug.utils import secure_filename
 import sqlite3
 import os
 import json
+import mimetypes
+import uuid
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIR = os.environ.get('KANBAN_FRONTEND',
@@ -32,6 +35,12 @@ DB_PATH = os.environ.get('KANBAN_DB',
     '/data/k.sqlite' if os.path.isdir('/data')
     else os.path.join(BASE_DIR, 'data', 'k.sqlite'))
 
+UPLOAD_DIR = os.environ.get('KANBAN_UPLOAD_DIR',
+    '/data/uploads' if os.path.isdir('/data')
+    else os.path.join(BASE_DIR, 'data', 'uploads'))
+_default_upload_types = 'image/*,application/pdf,text/plain,text/markdown,text/csv,application/json,application/zip,application/x-zip-compressed'
+ALLOWED_UPLOAD_TYPES = [t.strip().lower() for t in os.environ.get('KANBAN_ALLOWED_UPLOAD_TYPES', _default_upload_types).split(',') if t.strip()]
+
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -45,6 +54,27 @@ def get_json():
     if data is None:
         return None, ('Invalid JSON', 400)
     return data, None
+
+
+def is_upload_allowed(filename, mimetype):
+    mimetype = (mimetype or '').lower()
+    ext = os.path.splitext(filename or '')[1].lower()
+    guessed, _ = mimetypes.guess_type(filename or '')
+    guessed = (guessed or '').lower()
+    for rule in ALLOWED_UPLOAD_TYPES:
+        if rule in ('*/*', '*'):
+            return True
+        if rule.startswith('.'):
+            if ext == rule:
+                return True
+        elif rule.endswith('/*'):
+            prefix = rule[:-1]
+            if mimetype.startswith(prefix) or guessed.startswith(prefix):
+                return True
+        else:
+            if mimetype == rule or guessed == rule:
+                return True
+    return False
 
 @app.errorhandler(sqlite3.IntegrityError)
 def handle_integrity_error(e):
@@ -91,6 +121,7 @@ def init_db():
             deadline TEXT,
             tags TEXT DEFAULT '[]',
             archived INTEGER DEFAULT 0,
+            attachments TEXT DEFAULT '[]',
             FOREIGN KEY (column_id) REFERENCES columns(id) ON DELETE CASCADE
         )''')
         conn.execute('''CREATE TABLE IF NOT EXISTS todos (
@@ -112,6 +143,7 @@ def init_db():
             ("ALTER TABLE cards ADD COLUMN deadline TEXT",),
             ("ALTER TABLE cards ADD COLUMN tags TEXT DEFAULT '[]'",),
             ("ALTER TABLE cards ADD COLUMN archived INTEGER DEFAULT 0",),
+            ("ALTER TABLE cards ADD COLUMN attachments TEXT DEFAULT '[]'",),
         ]:
             try:
                 conn.execute(migration[0])
@@ -252,10 +284,18 @@ def create_card():
                 tags = []
         if not isinstance(tags, list):
             tags = []
+        attachments = data.get('attachments', [])
+        if isinstance(attachments, str):
+            try:
+                attachments = json.loads(attachments)
+            except Exception:
+                attachments = []
+        if not isinstance(attachments, list):
+            attachments = []
         cur = conn.execute(
-            """INSERT INTO cards (column_id, title, description, color, deadline, tags, order_index)
-               VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM cards WHERE column_id = ?))""",
-            (data['column_id'], title, data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), json.dumps(tags), data['column_id'])
+            """INSERT INTO cards (column_id, title, description, color, deadline, tags, attachments, order_index)
+               VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM cards WHERE column_id = ?))""",
+            (data['column_id'], title, data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), json.dumps(tags), json.dumps(attachments), data['column_id'])
         )
         conn.commit()
         card_id = cur.lastrowid
@@ -273,7 +313,7 @@ def update_card(card_id):
         return jsonify({'error': 'request body is required'}), 400
     conn = get_db()
     try:
-        allowed_fields = {'title', 'description', 'column_id', 'color', 'done', 'deadline', 'order_index', 'tags'}
+        allowed_fields = {'title', 'description', 'column_id', 'color', 'done', 'deadline', 'order_index', 'tags', 'attachments'}
         fields = {}
         for k, v in data.items():
             if k not in allowed_fields:
@@ -300,6 +340,16 @@ def update_card(card_id):
                 if not isinstance(tags, list):
                     tags = []
                 fields[k] = json.dumps(tags)
+            elif k == 'attachments':
+                attachments = v
+                if isinstance(attachments, str):
+                    try:
+                        attachments = json.loads(attachments)
+                    except Exception:
+                        attachments = []
+                if not isinstance(attachments, list):
+                    attachments = []
+                fields[k] = json.dumps(attachments)
             else:
                 fields[k] = v
         if not fields:
@@ -580,9 +630,17 @@ def import_board():
                     tags = []
             if not isinstance(tags, list):
                 tags = []
+            attachments = card.get('attachments', [])
+            if isinstance(attachments, str):
+                try:
+                    attachments = json.loads(attachments)
+                except Exception:
+                    attachments = []
+            if not isinstance(attachments, list):
+                attachments = []
             conn.execute(
-                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline, tags, archived)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline, tags, archived, attachments)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (
                     card.get('id'),
                     card.get('column_id'),
@@ -595,6 +653,7 @@ def import_board():
                     card.get('deadline'),
                     json.dumps(tags),
                     int(card.get('archived', 0) or 0),
+                    json.dumps(attachments),
                 )
             )
         for t in todos:
@@ -626,6 +685,41 @@ def clear_trash():
         return '', 204
     finally:
         conn.close()
+
+@app.route('/api/upload', methods=['POST'])
+def upload_file():
+    if 'file' not in request.files:
+        return jsonify({'error': 'file is required'}), 400
+    f = request.files['file']
+    if not f or not f.filename:
+        return jsonify({'error': 'file is required'}), 400
+    filename = secure_filename(f.filename)
+    if not filename:
+        return jsonify({'error': 'invalid filename'}), 400
+    mimetype = f.mimetype or mimetypes.guess_type(filename)[0] or 'application/octet-stream'
+    if not is_upload_allowed(filename, mimetype):
+        return jsonify({'error': 'file type not allowed'}), 400
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    stored = f"{uuid.uuid4().hex}_{filename}"
+    path = os.path.join(UPLOAD_DIR, stored)
+    f.save(path)
+    size = os.path.getsize(path)
+    return jsonify({
+        'id': uuid.uuid4().hex,
+        'type': 'file',
+        'name': filename,
+        'url': f'/api/uploads/{stored}',
+        'filename': stored,
+        'mime': mimetype,
+        'size': size,
+    }), 201
+
+
+@app.route('/api/uploads/<path:filename>', methods=['GET'])
+def get_upload(filename):
+    safe = os.path.basename(filename)
+    return send_from_directory(UPLOAD_DIR, safe, as_attachment=False)
+
 
 @app.route('/health')
 def health():

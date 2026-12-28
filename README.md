@@ -47,6 +47,8 @@ Column settings (background color, accent color, proportional width) are stored 
 | `KANBAN_DB` | auto-detected | SQLite database path |
 | `KANBAN_CORS_ORIGINS` | `*` (open) | CORS origins: `*` (default, open), comma-separated origins, or `none` to disable CORS |
 | `KANBAN_MAX_BODY_MB` | `50` | Max request body size in MB (`<= 0` disables the limit) |
+| `KANBAN_UPLOAD_DIR` | auto-detected | Directory for uploaded attachments |
+| `KANBAN_ALLOWED_UPLOAD_TYPES` | safe defaults (images/pdf/text/zip/json/csv) | Allowed upload types (MIME, `image/*`, or `.ext`, comma-separated) |
 
 > Security note: by default CORS is open and there is no authentication. This is intended for local/trusted-network self-hosting. If exposed beyond a trusted network, restrict CORS and/or place the app behind an authenticating reverse proxy.
 
@@ -102,6 +104,8 @@ docker run -d -p 8080:5000 -v mural-k-data:/data --name mural-k mural-k
 | POST | /api/reset | Reset board to default columns (destructive) |
 | GET | /api/export | Export board data as JSON |
 | POST | /api/import | Import board data from JSON (destructive) |
+| POST | /api/upload | Upload attachment file (multipart `file`) |
+| GET | /api/uploads/:filename | Download/uploaded attachment |
 | GET | /health | Health check |
 
 ## License

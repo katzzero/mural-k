@@ -8,7 +8,9 @@ import pytest
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     db_path = tmp_path / "test.sqlite"
+    upload_dir = tmp_path / "uploads"
     monkeypatch.setenv("KANBAN_DB", str(db_path))
+    monkeypatch.setenv("KANBAN_UPLOAD_DIR", str(upload_dir))
     monkeypatch.setenv("KANBAN_CORS_ORIGINS", "*")
     monkeypatch.setenv("KANBAN_MAX_BODY_MB", "50")
 

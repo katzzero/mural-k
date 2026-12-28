@@ -135,6 +135,19 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
             <input type="checkbox" id="modalDoneChk" style="width:16px;height:16px;cursor:pointer;">
             <span data-i18n="done">Conclu&iacute;do?</span>
         </label>
+        <label data-i18n="attachments">Anexos / Links</label>
+        <div id="attachmentsList" style="margin:6px 0 8px 0;"></div>
+        <div style="display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <input type="text" id="linkNameInput" data-i18n-placeholder="linkNamePlaceholder" placeholder="Nome do link" style="flex:1;min-width:120px;margin:0;">
+            <input type="text" id="linkUrlInput" data-i18n-placeholder="linkUrlPlaceholder" placeholder="https://..." style="flex:2;min-width:160px;margin:0;">
+            <button class="btn-cancel" onclick="addLinkAttachment()" data-i18n="addLink" style="white-space:nowrap;">Adicionar link</button>
+        </div>
+        <div style="margin-bottom:8px;display:flex;align-items:center;gap:8px;">
+            <input type="file" id="attachmentFileInput" style="display:none" onchange="uploadAttachmentFile(event)">
+            <button class="btn-cancel" onclick="document.getElementById('attachmentFileInput').click()" data-i18n="uploadFile">Enviar arquivo</button>
+            <span id="uploadStatus" style="font-size:12px;color:#777;"></span>
+        </div>
+
         <label data-i18n="cardTags">Tags</label>
         <div id="cardTagPicker" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px 0;"></div>
         <label data-i18n="color">Cor</label><div class="colors" id="cardModalColors"></div>
@@ -370,6 +383,7 @@ var dict = {
     deadlineSortLabel: 'Ordenar e realçar cards por deadline',
     shortcutsEnabledLabel: 'Ativar atalhos de teclado',
     tagsTitle: 'Tags', tagsHint: 'Crie tags reutilizáveis para os cards', tagNamePlaceholder: 'Nome da tag', noTags: 'Nenhuma tag criada', cardTags: 'Tags',
+    attachments: 'Anexos / Links', linkNamePlaceholder: 'Nome do link', linkUrlPlaceholder: 'https://...', addLink: 'Adicionar link', uploadFile: 'Enviar arquivo', uploading: 'Enviando...', uploadError: 'Erro no upload', noAttachments: 'Nenhum anexo',
     days: 'dias', presetColors: 'Cores predefinidas',
     presetColorsHint: 'Altere as cores disponíveis na paleta',
     addTask: '+ Adicionar tarefa', editCard: 'Editar',
@@ -424,6 +438,7 @@ var dict = {
     deadlineSortLabel: 'Sort and highlight cards by deadline',
     shortcutsEnabledLabel: 'Enable keyboard shortcuts',
     tagsTitle: 'Tags', tagsHint: 'Create reusable tags for cards', tagNamePlaceholder: 'Tag name', noTags: 'No tags created', cardTags: 'Tags',
+    attachments: 'Attachments / Links', linkNamePlaceholder: 'Link name', linkUrlPlaceholder: 'https://...', addLink: 'Add link', uploadFile: 'Upload file', uploading: 'Uploading...', uploadError: 'Upload error', noAttachments: 'No attachments',
     days: 'days', presetColors: 'Preset colors',
     presetColorsHint: 'Change the available colors in the palette',
     addTask: '+ Add task', editCard: 'Edit',
@@ -708,6 +723,7 @@ function buildPalette(containerId,selected,callback){
 
 // --- CARD MODAL ---
 var pendingTodos = [];
+var pendingAttachments = [];
 
 function buildTodoList(todos){
     var list=document.getElementById('todoList'); list.innerHTML='';
@@ -744,6 +760,51 @@ function buildTodoList(todos){
     document.getElementById('todoInput').focus();
 }
 
+function buildAttachmentsList(){
+    var el=document.getElementById('attachmentsList'); if(!el) return;
+    el.innerHTML='';
+    if(!pendingAttachments.length){ el.innerHTML='<div style="font-size:12px;color:#999;">'+__('noAttachments')+'</div>'; return; }
+    for(var i=0;i<pendingAttachments.length;i++){
+        (function(idx,att){
+            var row=document.createElement('div');
+            row.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;';
+            var link=document.createElement('a');
+            link.href=att.url||'#'; link.target='_blank'; link.rel='noopener'; link.textContent=att.name||att.url||'attachment';
+            link.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            var del=document.createElement('button'); del.textContent='\u2715';
+            del.style.cssText='background:none;border:none;color:#d32f2f;cursor:pointer;font-size:14px;';
+            del.onclick=function(){ pendingAttachments.splice(idx,1); buildAttachmentsList(); };
+            row.appendChild(link); row.appendChild(del); el.appendChild(row);
+        })(i,pendingAttachments[i]);
+    }
+}
+function addLinkAttachment(){
+    var name=(document.getElementById('linkNameInput').value||'').trim();
+    var url=(document.getElementById('linkUrlInput').value||'').trim();
+    if(!url) return;
+    if(!/^https?:\/\//i.test(url)) url='https://'+url;
+    pendingAttachments.push({id:'a'+Date.now(),type:'link',name:name||url,url:url});
+    document.getElementById('linkNameInput').value='';
+    document.getElementById('linkUrlInput').value='';
+    buildAttachmentsList();
+}
+function uploadAttachmentFile(ev){
+    var file=ev.target.files && ev.target.files[0];
+    ev.target.value='';
+    if(!file) return;
+    var status=document.getElementById('uploadStatus');
+    status.textContent=__('uploading');
+    var fd=new FormData(); fd.append('file', file);
+    fetch(API+'/upload',{method:'POST',body:fd}).then(function(r){
+        if(!r.ok) return r.text().then(function(t){throw new Error(t||r.status);});
+        return r.json();
+    }).then(function(att){
+        pendingAttachments.push(att);
+        buildAttachmentsList();
+        status.textContent='';
+    }).catch(function(e){ status.textContent=''; alert(__('uploadError')+': '+e); });
+}
+
 function addTodoItem(){
     var input=document.getElementById('todoInput');
     var text=input.value.trim(); if(!text) return;
@@ -768,6 +829,8 @@ function openCardModal(colId,cardId){
     }
     buildPalette('cardModalColors',selectedCardColor,function(c){selectedCardColor=c;});
     buildCardTagPicker();
+    pendingAttachments=[];
+    buildAttachmentsList();
     document.getElementById('todoInput').value='';
     buildTodoList([]);
     document.getElementById('deadlineChk').checked=false;
@@ -785,6 +848,8 @@ function openCardModal(colId,cardId){
                 buildPalette('cardModalColors',selectedCardColor,function(c){selectedCardColor=c;});
                 try { selectedCardTags = JSON.parse(cards[i].tags||'[]'); if(!Array.isArray(selectedCardTags)) selectedCardTags=[]; } catch(e){ selectedCardTags=[]; }
                 buildCardTagPicker();
+                try { pendingAttachments = JSON.parse(cards[i].attachments||'[]'); if(!Array.isArray(pendingAttachments)) pendingAttachments=[]; } catch(e){ pendingAttachments=[]; }
+                buildAttachmentsList();
                 if(cards[i].deadline){
                     document.getElementById('deadlineChk').checked=true;
                     document.getElementById('deadlineInputWrap').style.display='block';
@@ -807,7 +872,7 @@ function openCardModal(colId,cardId){
 
 function closeCardModal(){
     document.getElementById('cardModal').classList.remove('show');
-    editCardColId=null;editCardId=null;pendingTodos=[];
+    editCardColId=null;editCardId=null;pendingTodos=[];pendingAttachments=[];
 }
 
 function saveCard(){
@@ -821,7 +886,7 @@ function saveCard(){
     if(document.getElementById('deadlineChk').checked){
         deadline=document.getElementById('deadlineInput').value.trim()||null;
     }
-    var data={column_id:editCardColId,title:title,description:document.getElementById('cardModalDesc').value.trim(),color:selectedCardColor,deadline:deadline,done:document.getElementById('modalDoneChk').checked?1:0,tags:selectedCardTags};
+    var data={column_id:editCardColId,title:title,description:document.getElementById('cardModalDesc').value.trim(),color:selectedCardColor,deadline:deadline,done:document.getElementById('modalDoneChk').checked?1:0,tags:selectedCardTags,attachments:pendingAttachments};
     var url,method; if(editCardId){url='/cards/'+editCardId;method='PUT';}else{url='/cards';method='POST';}
     api(url,{method:method,body:JSON.stringify(data)}).then(function(card){
         if(!card){alert(__('saveError'));return;}
@@ -889,6 +954,25 @@ function renderCard(c, container, cardTodos){
             tagsWrap.appendChild(chip);
         }
         if(tagsWrap.childNodes.length>0) d.appendChild(tagsWrap);
+    }
+
+    // Attachments
+    var atts = [];
+    try { atts = JSON.parse(c.attachments||'[]'); if(!Array.isArray(atts)) atts=[]; } catch(e){ atts=[]; }
+    if(atts.length>0){
+        var attWrap=document.createElement('div');
+        attWrap.style.cssText='display:flex;flex-direction:column;gap:2px;margin-top:6px;';
+        for(var ai=0;ai<atts.length;ai++){
+            (function(att){
+                var a=document.createElement('a');
+                a.href=att.url||'#'; a.target='_blank'; a.rel='noopener';
+                a.style.cssText='font-size:11px;color:#1565c0;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;';
+                a.textContent=(att.type==='file'?'📎 ':'🔗 ')+(att.name||att.url||'attachment');
+                a.onclick=function(e){e.stopPropagation();};
+                attWrap.appendChild(a);
+            })(atts[ai]);
+        }
+        d.appendChild(attWrap);
     }
 
     // Todo items on the card

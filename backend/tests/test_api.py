@@ -192,3 +192,21 @@ def test_archive_unarchive(client):
     assert r.status_code == 204
     cards = client.get('/api/cards').get_json()
     assert any(c['id'] == card['id'] for c in cards)
+
+def test_upload_and_attachment(client):
+    import io, json
+    data = {'file': (io.BytesIO(b'hello'), 'test.txt')}
+    r = client.post('/api/upload', data=data, content_type='multipart/form-data')
+    assert r.status_code == 201
+    att = r.get_json()
+    assert att['type'] == 'file'
+    assert att['name'] == 'test.txt'
+    assert att['url'].startswith('/api/uploads/')
+
+    r2 = client.get(att['url'])
+    assert r2.status_code == 200
+    assert r2.data == b'hello'
+
+    cols = client.get('/api/columns').get_json()
+    card = client.post('/api/cards', json={'column_id': cols[0]['id'], 'title': 'With file', 'attachments': [att]}).get_json()
+    assert json.loads(card['attachments'])[0]['name'] == 'test.txt'
