@@ -1,5 +1,5 @@
 # Stage 1: Build Python dependencies
-FROM python:3.12-alpine AS builder
+FROM python:3.15-alpine AS builder
 
 WORKDIR /build
 
@@ -8,7 +8,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Stage 2: Minimal runtime
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 RUN apk add --no-cache su-exec \
     && addgroup -S app && adduser -S app -G app
