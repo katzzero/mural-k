@@ -160,3 +160,18 @@ def test_export_import(client):
     assert any(c['title'] == 'Export me' for c in cards)
     todos = client.get('/api/todos').get_json()
     assert any(t['text'] == 'todo' for t in todos)
+
+def test_card_tags(client):
+    import json
+    cols = client.get('/api/columns').get_json()
+    r = client.post('/api/cards', json={'column_id': cols[0]['id'], 'title': 'Tagged', 'tags': ['t1', 't2']})
+    assert r.status_code == 201
+    card = r.get_json()
+    assert json.loads(card['tags']) == ['t1', 't2']
+
+    r = client.put(f"/api/cards/{card['id']}", json={'tags': ['t2']})
+    assert r.status_code == 200
+    assert json.loads(r.get_json()['tags']) == ['t2']
+
+    exported = client.get('/api/export').get_json()
+    assert any(json.loads(c.get('tags') or '[]') == ['t2'] for c in exported['cards'])

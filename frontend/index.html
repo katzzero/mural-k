@@ -130,6 +130,8 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
             <input type="checkbox" id="modalDoneChk" style="width:16px;height:16px;cursor:pointer;">
             <span data-i18n="done">Conclu&iacute;do?</span>
         </label>
+        <label data-i18n="cardTags">Tags</label>
+        <div id="cardTagPicker" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px 0;"></div>
         <label data-i18n="color">Cor</label><div class="colors" id="cardModalColors"></div>
         <div class="modal-btns"><button class="btn-ok" onclick="saveCard()"><span data-i18n="ok">OK</span></button></div>
     </div>
@@ -236,6 +238,16 @@ body { font-family: system-ui, sans-serif; background: var(--bg); min-height: 10
         <div class="palette-picker" id="palettePicker"></div>
 
         <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0;">
+        <label style="margin-top:0;" data-i18n="tagsTitle">Tags</label>
+        <p style="font-size:12px;color:#999;margin-bottom:8px;" data-i18n="tagsHint">Crie tags reutilizáveis para os cards</p>
+        <div id="tagManagerList" style="max-height:180px;overflow-y:auto;margin-bottom:8px;"></div>
+        <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="newTagName" data-i18n-placeholder="tagNamePlaceholder" placeholder="Nome da tag" style="flex:1;margin:0;">
+            <input type="color" id="newTagColor" value="#607d8b" style="width:48px;height:36px;padding:2px;border:2px solid #e0e0e0;border-radius:8px;">
+            <button class="btn-cancel" onclick="addTag()" data-i18n="add" style="white-space:nowrap;flex-shrink:0;">Adicionar</button>
+        </div>
+
+        <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0;">
         <label style="margin-top:0;" data-i18n="backupTitle">Backup</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
             <button class="btn-cancel" onclick="exportBoard()" style="flex:1;min-width:120px;" data-i18n="exportBtn">Exportar JSON</button>
@@ -286,6 +298,7 @@ var editColId = null;
 var editCardColId = null;
 var editCardId = null;
 var selectedCardColor = '#ffffff';
+var selectedCardTags = [];
 var selectedColColor = '#dfe1e6';
 var globalSettings = {};
 var trashCount = 0;
@@ -339,6 +352,7 @@ var dict = {
     deadlineAlert: 'Alerta de deadline: quantos dias antes começa a reduzir a barra',
     deadlineSortLabel: 'Ordenar e realçar cards por deadline',
     shortcutsEnabledLabel: 'Ativar atalhos de teclado',
+    tagsTitle: 'Tags', tagsHint: 'Crie tags reutilizáveis para os cards', tagNamePlaceholder: 'Nome da tag', noTags: 'Nenhuma tag criada', cardTags: 'Tags',
     days: 'dias', presetColors: 'Cores predefinidas',
     presetColorsHint: 'Altere as cores disponíveis na paleta',
     addTask: '+ Adicionar tarefa', editCard: 'Editar',
@@ -391,6 +405,7 @@ var dict = {
     deadlineAlert: 'Deadline alert: how many days before the bar starts shrinking',
     deadlineSortLabel: 'Sort and highlight cards by deadline',
     shortcutsEnabledLabel: 'Enable keyboard shortcuts',
+    tagsTitle: 'Tags', tagsHint: 'Create reusable tags for cards', tagNamePlaceholder: 'Tag name', noTags: 'No tags created', cardTags: 'Tags',
     days: 'days', presetColors: 'Preset colors',
     presetColorsHint: 'Change the available colors in the palette',
     addTask: '+ Add task', editCard: 'Edit',
@@ -704,7 +719,7 @@ function addTodoItem(){
 }
 
 function openCardModal(colId,cardId){
-    editCardColId=colId;editCardId=cardId;selectedCardColor='#ffffff';
+    editCardColId=colId;editCardId=cardId;selectedCardColor='#ffffff'; selectedCardTags=[];
     document.getElementById('cardModalTitle').textContent=cardId?__('cardEditTitle'):__('cardNewTitle');
     var showTitle=globalSettings.showTitle!==false;
     var requireTitle=globalSettings.requireTitle===true && showTitle;
@@ -718,6 +733,7 @@ function openCardModal(colId,cardId){
         titleLabel.style.display='none';
     }
     buildPalette('cardModalColors',selectedCardColor,function(c){selectedCardColor=c;});
+    buildCardTagPicker();
     document.getElementById('todoInput').value='';
     buildTodoList([]);
     document.getElementById('deadlineChk').checked=false;
@@ -733,6 +749,8 @@ function openCardModal(colId,cardId){
                 document.getElementById('cardModalDesc').value=cards[i].description||'';
                 selectedCardColor=cards[i].color||'#ffffff';
                 buildPalette('cardModalColors',selectedCardColor,function(c){selectedCardColor=c;});
+                try { selectedCardTags = JSON.parse(cards[i].tags||'[]'); if(!Array.isArray(selectedCardTags)) selectedCardTags=[]; } catch(e){ selectedCardTags=[]; }
+                buildCardTagPicker();
                 if(cards[i].deadline){
                     document.getElementById('deadlineChk').checked=true;
                     document.getElementById('deadlineInputWrap').style.display='block';
@@ -769,7 +787,7 @@ function saveCard(){
     if(document.getElementById('deadlineChk').checked){
         deadline=document.getElementById('deadlineInput').value.trim()||null;
     }
-    var data={column_id:editCardColId,title:title,description:document.getElementById('cardModalDesc').value.trim(),color:selectedCardColor,deadline:deadline,done:document.getElementById('modalDoneChk').checked?1:0};
+    var data={column_id:editCardColId,title:title,description:document.getElementById('cardModalDesc').value.trim(),color:selectedCardColor,deadline:deadline,done:document.getElementById('modalDoneChk').checked?1:0,tags:selectedCardTags};
     var url,method; if(editCardId){url='/cards/'+editCardId;method='PUT';}else{url='/cards';method='POST';}
     api(url,{method:method,body:JSON.stringify(data)}).then(function(card){
         if(!card){alert(__('saveError'));return;}
@@ -819,6 +837,25 @@ function renderCard(c, container, cardTodos){
         d.appendChild(t);
     }
     if(c.description){var de=document.createElement('div');de.className='card-desc';de.textContent=c.description;d.appendChild(de);}
+
+    // Tags
+    var cardTags = [];
+    try { cardTags = JSON.parse(c.tags||'[]'); if(!Array.isArray(cardTags)) cardTags=[]; } catch(e){ cardTags=[]; }
+    if(cardTags.length>0){
+        var tagsWrap=document.createElement('div');
+        tagsWrap.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;';
+        var allTags=getTags();
+        for(var ti=0;ti<cardTags.length;ti++){
+            var tagDef=null; for(var tj=0;tj<allTags.length;tj++){ if(allTags[tj].id===cardTags[ti]){ tagDef=allTags[tj]; break; } }
+            if(!tagDef) continue;
+            var chip=document.createElement('span');
+            chip.style.cssText='padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;color:#fff;';
+            chip.style.backgroundColor=tagDef.color||'#607d8b';
+            chip.textContent=tagDef.name;
+            tagsWrap.appendChild(chip);
+        }
+        if(tagsWrap.childNodes.length>0) d.appendChild(tagsWrap);
+    }
 
     // Todo items on the card
     var todosContainer=document.createElement('div');
@@ -984,6 +1021,7 @@ function openGlobalModal(){
     for(var i=0;i<radios.length;i++) radios[i].checked=(radios[i].value===widthMode);
     toggleWidthOptions();
     buildPalettePicker();
+    buildTagManager();
     buildColManager();
     document.getElementById('globalModal').classList.add('show');
 }
@@ -1014,6 +1052,69 @@ function toggleWidthOptions(){
     document.getElementById('absoluteWidthWrap').className='width-input-wrap'+(mode==='absolute'?' show':'');
     document.getElementById('absoluteWidth').value=absWidth;
 }
+function getTags(){ return Array.isArray(globalSettings.tags) ? globalSettings.tags : []; }
+function saveTags(tags){ globalSettings.tags = tags; saveGlobalState(); }
+function addTag(){
+    var nameEl=document.getElementById('newTagName');
+    var colorEl=document.getElementById('newTagColor');
+    var name=(nameEl.value||'').trim(); if(!name) return;
+    var tags=getTags();
+    var id='t'+Date.now()+Math.random().toString(16).slice(2,6);
+    tags.push({id:id,name:name,color:colorEl.value||'#607d8b'});
+    saveTags(tags);
+    nameEl.value='';
+    buildTagManager();
+}
+function deleteTag(id){
+    var tags=getTags().filter(function(t){return t.id!==id;});
+    saveTags(tags);
+    buildTagManager();
+}
+function buildTagManager(){
+    var list=document.getElementById('tagManagerList'); if(!list) return;
+    list.innerHTML='';
+    var tags=getTags();
+    if(tags.length===0){ list.innerHTML='<p style="color:#999;font-size:13px;text-align:center;padding:10px;">'+__('noTags')+'</p>'; return; }
+    for(var i=0;i<tags.length;i++){
+        (function(tag){
+            var row=document.createElement('div');
+            row.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f0f0f0;';
+            var dot=document.createElement('span');
+            dot.style.cssText='width:14px;height:14px;border-radius:4px;flex-shrink:0;';
+            dot.style.backgroundColor=tag.color||'#607d8b';
+            var name=document.createElement('span'); name.style.cssText='flex:1;font-size:13px;'; name.textContent=tag.name;
+            var del=document.createElement('button'); del.textContent='\u2715';
+            del.style.cssText='background:none;border:none;color:#d32f2f;cursor:pointer;font-size:14px;';
+            del.onclick=function(){deleteTag(tag.id);};
+            row.appendChild(dot); row.appendChild(name); row.appendChild(del); list.appendChild(row);
+        })(tags[i]);
+    }
+}
+
+function buildCardTagPicker(){
+    var el=document.getElementById('cardTagPicker'); if(!el) return;
+    el.innerHTML='';
+    var tags=getTags();
+    if(tags.length===0){ el.innerHTML='<span style="font-size:12px;color:#999;">'+__('noTags')+'</span>'; return; }
+    for(var i=0;i<tags.length;i++){
+        (function(tag){
+            var on = selectedCardTags.indexOf(tag.id)!==-1;
+            var chip=document.createElement('button');
+            chip.type='button';
+            chip.style.cssText='padding:4px 10px;border-radius:999px;border:2px solid '+(tag.color||'#607d8b')+';cursor:pointer;font-size:12px;font-weight:600;';
+            chip.style.background = on ? (tag.color||'#607d8b') : 'transparent';
+            chip.style.color = on ? '#fff' : (tag.color||'#607d8b');
+            chip.textContent = tag.name;
+            chip.onclick=function(){
+                var idx=selectedCardTags.indexOf(tag.id);
+                if(idx===-1) selectedCardTags.push(tag.id); else selectedCardTags.splice(idx,1);
+                buildCardTagPicker();
+            };
+            el.appendChild(chip);
+        })(tags[i]);
+    }
+}
+
 function buildPalettePicker(){
     var cont=document.getElementById('palettePicker'); cont.innerHTML='';
     for(var i=0;i<palette.length;i++){

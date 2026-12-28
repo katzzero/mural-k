@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 import sqlite3
 import os
+import json
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIR = os.environ.get('KANBAN_FRONTEND',
@@ -87,6 +88,7 @@ def init_db():
             trashed INTEGER DEFAULT 0,
             done INTEGER DEFAULT 0,
             deadline TEXT,
+            tags TEXT DEFAULT '[]',
             FOREIGN KEY (column_id) REFERENCES columns(id) ON DELETE CASCADE
         )''')
         conn.execute('''CREATE TABLE IF NOT EXISTS todos (
@@ -105,6 +107,7 @@ def init_db():
             ("ALTER TABLE cards ADD COLUMN trashed INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN done INTEGER DEFAULT 0",),
             ("ALTER TABLE cards ADD COLUMN deadline TEXT",),
+            ("ALTER TABLE cards ADD COLUMN tags TEXT DEFAULT '[]'",),
         ]:
             try:
                 conn.execute(migration[0])
@@ -237,10 +240,18 @@ def create_card():
         col = conn.execute('SELECT id FROM columns WHERE id = ?', (data['column_id'],)).fetchone()
         if not col:
             return jsonify({'error': 'column not found'}), 404
+        tags = data.get('tags', [])
+        if isinstance(tags, str):
+            try:
+                tags = json.loads(tags)
+            except Exception:
+                tags = []
+        if not isinstance(tags, list):
+            tags = []
         cur = conn.execute(
-            """INSERT INTO cards (column_id, title, description, color, deadline, order_index)
-               VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM cards WHERE column_id = ?))""",
-            (data['column_id'], title, data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), data['column_id'])
+            """INSERT INTO cards (column_id, title, description, color, deadline, tags, order_index)
+               VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM cards WHERE column_id = ?))""",
+            (data['column_id'], title, data.get('description', ''), data.get('color', '#ffffff'), data.get('deadline'), json.dumps(tags), data['column_id'])
         )
         conn.commit()
         card_id = cur.lastrowid
@@ -258,7 +269,7 @@ def update_card(card_id):
         return jsonify({'error': 'request body is required'}), 400
     conn = get_db()
     try:
-        allowed_fields = {'title', 'description', 'column_id', 'color', 'done', 'deadline', 'order_index'}
+        allowed_fields = {'title', 'description', 'column_id', 'color', 'done', 'deadline', 'order_index', 'tags'}
         fields = {}
         for k, v in data.items():
             if k not in allowed_fields:
@@ -275,6 +286,16 @@ def update_card(card_id):
                     return jsonify({'error': f'{k} must be an integer'}), 400
             elif k == 'title':
                 fields[k] = str(v).strip()
+            elif k == 'tags':
+                tags = v
+                if isinstance(tags, str):
+                    try:
+                        tags = json.loads(tags)
+                    except Exception:
+                        tags = []
+                if not isinstance(tags, list):
+                    tags = []
+                fields[k] = json.dumps(tags)
             else:
                 fields[k] = v
         if not fields:
@@ -517,9 +538,17 @@ def import_board():
         for card in cards:
             if not isinstance(card, dict):
                 return jsonify({'error': 'invalid card'}), 400
+            tags = card.get('tags', [])
+            if isinstance(tags, str):
+                try:
+                    tags = json.loads(tags)
+                except Exception:
+                    tags = []
+            if not isinstance(tags, list):
+                tags = []
             conn.execute(
-                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                '''INSERT INTO cards (id, column_id, title, description, color, order_index, trashed, done, deadline, tags)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (
                     card.get('id'),
                     card.get('column_id'),
@@ -530,6 +559,7 @@ def import_board():
                     int(card.get('trashed', 0) or 0),
                     int(card.get('done', 0) or 0),
                     card.get('deadline'),
+                    json.dumps(tags),
                 )
             )
         for t in todos:
